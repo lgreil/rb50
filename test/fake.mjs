@@ -65,7 +65,7 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
     if (wx.s > 0) rate += 0.15;                                            // Schnee
     let fail = r("f") < rate;
     if (depth < 3) { // Fahrzeugumlauf: Gegenzug kommt 9 bzw. 8 min vorher an
-      const inb = trip(dir === "ms" ? "do" : "ms", addMin(start, dir === "ms" ? -RUN - 9 : -RUN - 8), depth + 1);
+      const inb = trip(dir === "ms" ? "do" : "ms", addMin(start, dir === "ms" ? -RUN - 10 : -RUN - 8), depth + 1);
       if (inb.type === "full" && r("u") < 0.7) fail = true;
     }
     // ICE Richtung Münster fährt 10 min vor der RB50 los; verspätet blockiert er sie
@@ -75,16 +75,19 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
       const i = ice("ms", h);
       if (i.delay >= 7) { iceLate = Math.round(i.delay * 0.6); if (r("i") < 0.15) fail = true; }
     }
-    const type = !fail ? null : r("t") < 0.6 ? "full" : r("t") < 0.8 ? "end" : "start";
+    let type = !fail ? null : r("t") < 0.6 ? "full" : r("t") < 0.8 ? "end" : "start";
+    if (!type && r("z") < 0.07) type = "lateEnd";   // endet unterwegs (Davensberg/Derne), gemeldet erst nach Werne
     const order = dir === "ms" ? STATIONS : [...STATIONS].reverse();
     const n = order.length;
     const t = {
       key, dir, type, start,
       train: String(89900 + start.getUTCHours() * 2 + (dir === "ms" ? 0 : 1)),
-      clt: addMin(start, -[5, 20, 90, 300][Math.floor(r("l") * 4)]),
+      clt: type === "lateEnd" ? addMin(start, (dir === "ms" ? 20 : RUN - 20) + 4)
+        : addMin(start, -[5, 20, 90, 300][Math.floor(r("l") * 4)]),
       late: Math.max(r("d") < 0.25 ? Math.floor(r("m") * 15) : 0, iceLate),
       stops: order.map((s, i) => ({ ...s, i, time: addMin(start, dir === "ms" ? s.off : RUN - s.off),
-        cancelled: type === "full" || (type === "end" && i >= n - 3) || (type === "start" && i < 3) })),
+        cancelled: type === "full" || (type === "end" && i >= n - 3) || (type === "start" && i < 3)
+          || (type === "lateEnd" && i >= n - 2) })),
     };
     trips.set(key, t);
     return t;
@@ -150,7 +153,8 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
     for (const t of [...tripsOfDay(addMin(now, -1440)), ...tripsOfDay(now), ...tripsOfDay(addMin(now, 1440))]) {
       const k = t.stops.findIndex((s) => s.id === stationId);
       const s = t.stops[k];
-      if (k === t.stops.length - 1) continue;                          // Endhalt: keine Abfahrt
+      const arrMode = q.get("itdDateTimeDepArr") === "arr";
+      if (arrMode ? k === 0 : k === t.stops.length - 1) continue;      // Ankunfts- bzw. Abfahrtstafel
       const shown = addMin(s.time, t.late);
       if (shown < now || s.time - now > 10 * 3600e3) continue;
       const known = t.type && t.clt <= now;
@@ -168,7 +172,8 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
         },
         previousLocations: t.stops.slice(0, k).map((x) => loc(x, t, known)),
         onwardLocations: t.stops.slice(k + 1).map((x) => loc(x, t, known)),
-        infos: known ? [{ subtitle: t.type === "full" ? "Zugausfall wegen kurzfristigen Personalausfalls" : "Teilausfall wegen Personalausfall" }] : [],
+        infos: known ? [{ subtitle: t.type === "full" ? "Zugausfall wegen kurzfristigen Personalausfalls"
+          : t.type === "lateEnd" ? "Zug endet heute vorzeitig wegen einer Signalstörung" : "Teilausfall wegen Personalausfall" }] : [],
       });
     }
     events.sort((a, b) => (a.departureTimePlanned < b.departureTimePlanned ? -1 : 1));

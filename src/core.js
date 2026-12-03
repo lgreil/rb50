@@ -13,6 +13,8 @@ export const MUENSTER = "de:05515:41000";       // dort sieht man die Fernzüge,
 
 // Modellparameter
 const PRIOR_FAIL = 0.1;          // Annahme ohne Daten: 10 % fallen aus / fahren nicht durch
+const PRIOR_LATE_PARTIAL = 0.02; // Annahme: 2 % enden vorzeitig, gemeldet erst nach der Abfahrt
+const LATE_PARTIAL_N = 20;
 const PRIOR_STRENGTH = 10;
 const HALF_LIFE_DAYS = 14;
 const HISTORY_DAYS = 90;
@@ -208,9 +210,39 @@ export async function collect(db, fetchJson, stationId = POLL_STATION, now = ber
   const writes = [setMeta(db, "lineIds", JSON.stringify(ids))];
 
   const parsed = events.map(parseEvent).filter(Boolean);
+  await storeTrips(db, parsed, now, writes);
+  writes.push(setMeta(db, `seen:${stationId}`, fmt(now)));
+  // Stationsliste der Linie (Reihenfolge Dortmund -> Münster) aus einer vollständigen Fahrt
+  const full = parsed.find((o) => o.dir === "ms" && /Dortmund/.test(o.stops[0].n) && /Münster/.test(o.stops.at(-1).n));
+  if (full) {
+    const t0 = parseLocal(sDep(full.stops[0])), tN = parseLocal(sDep(full.stops.at(-1)));
+    writes.push(setMeta(db, "line", JSON.stringify(full.stops.map((s) => ({
+      id: s.id, name: s.n, frac: Math.round((minutes(t0, parseLocal(sDep(s))) / minutes(t0, tN)) * 1000) / 1000,
+    })))));
+  }
+  await db.batch(writes);
+  if (stationId === POLL_STATION) {
+    try { await followRunning(db, fetchJson, now, ids); } catch (e) { console.error("Verfolgen:", e.message); }
+    try { await collectLongDistance(db, fetchJson, now); } catch (e) { console.error("Fernzüge:", e.message); }
+    try { await updateWeather(db, fetchJson, now); } catch (e) { console.error("Wetter:", e.message); }
+  }
+  await finalize(db, now);
+  if (stationId === POLL_STATION) {
+    try { await logPredictions(db, now); } catch (e) { console.error("Prognose-Log:", e.message); }
+  }
+  return parsed.length;
+}
+
+/** Beobachtungen speichern (nur geänderte Fahrten werden neu geschrieben). */
+async function storeTrips(db, parsed, now, writes) {
   for (const obs of parsed) {
     const old = rowToTrip(await db.prepare("SELECT * FROM trips WHERE key = ?").bind(obs.key).first());
     if (old?.final) continue;
+    // Eine Abfahrtstafel weiter hinten kennt nicht alle früheren Halte: Bekanntes behalten
+    if (old && obs.stops.length < old.stops.length) {
+      const seen = new Set(obs.stops.map((x) => x.id));
+      obs.stops = [...old.stops.filter((x) => !seen.has(x.id) && old.stops.indexOf(x) < old.stops.findIndex((y) => seen.has(y.id))), ...obs.stops];
+    }
     const m = merge(old, obs, now);
     const first = m.stops[0], last = m.stops.at(-1);
     const stopsJson = JSON.stringify(m.stops), infosJson = JSON.stringify(m.infos);
@@ -226,25 +258,33 @@ export async function collect(db, fetchJson, stationId = POLL_STATION, now = ber
     ).bind(m.key, m.dir, m.train, m.lineId, first.d ?? first.a, last.a ?? last.d, stopsJson,
       m.cancelled, m.cAt, infosJson, fmt(now)));
   }
-  writes.push(setMeta(db, `seen:${stationId}`, fmt(now)));
-  // Stationsliste der Linie (Reihenfolge Dortmund -> Münster) aus einer vollständigen Fahrt
-  const full = parsed.find((o) => o.dir === "ms" && /Dortmund/.test(o.stops[0].n) && /Münster/.test(o.stops.at(-1).n));
-  if (full) {
-    const t0 = parseLocal(sDep(full.stops[0])), tN = parseLocal(sDep(full.stops.at(-1)));
-    writes.push(setMeta(db, "line", JSON.stringify(full.stops.map((s) => ({
-      id: s.id, name: s.n, frac: Math.round((minutes(t0, parseLocal(sDep(s))) / minutes(t0, tN)) * 1000) / 1000,
-    })))));
+}
+
+/**
+ * Fahrten, die Werne schon verlassen haben, bis zur Ankunft weiterverfolgen: Für jede wird die
+ * Tafel des nächsten Halts vor ihr abgefragt (am Endbahnhof die Ankunftstafel). So werden auch
+ * Teilausfälle erkannt, die erst unterwegs gemeldet werden (z. B. "endet in Davensberg").
+ */
+async function followRunning(db, fetchJson, now, lineIds) {
+  const { results } = await db.prepare(
+    "SELECT key, stops FROM trips WHERE final = 0 AND first_dep <= ? AND last_arr >= ?"
+  ).bind(fmt(now), fmt(addMin(now, -15))).all();
+  const targets = new Map();
+  for (const r of results) {
+    const stops = JSON.parse(r.stops);
+    const iPoll = stops.findIndex((x) => x.id === POLL_STATION);
+    const k = stops.findIndex((x) => addMin(parseLocal(sDep(x)), late(x)) >= addMin(now, -2));
+    if (k < 0 || k <= iPoll) continue;                       // noch vor Werne: dort sichtbar
+    const arr = k === stops.length - 1;
+    targets.set(`${stops[k].id}|${arr}`, { id: stops[k].id, arr });
   }
-  await db.batch(writes);
-  if (stationId === POLL_STATION) {
-    try { await collectLongDistance(db, fetchJson, now); } catch (e) { console.error("Fernzüge:", e.message); }
-    try { await updateWeather(db, fetchJson, now); } catch (e) { console.error("Wetter:", e.message); }
+  const writes = [];
+  for (const t of [...targets.values()].slice(0, 4)) {
+    const data = await fetchJson(dmPath(t.id, lineIds, { arr: t.arr }));
+    const parsed = (data?.stopEvents ?? []).filter((e) => isRB50(e.transportation)).map(parseEvent).filter(Boolean);
+    await storeTrips(db, parsed, now, writes);
   }
-  await finalize(db, now);
-  if (stationId === POLL_STATION) {
-    try { await logPredictions(db, now); } catch (e) { console.error("Prognose-Log:", e.message); }
-  }
-  return parsed.length;
+  if (writes.length) await db.batch(writes);
 }
 
 /** Prognose für die nächsten Abfahrten in Werne festhalten, um sie später mit der Realität zu vergleichen. */
@@ -393,6 +433,10 @@ async function inbound(db, trip) {
     pushDelay: Math.max(0, Math.round(arrDelay - slack)), endName: end.n };
 }
 
+/** Seit wann ist bekannt, dass die Fahrt hinter Halt i vorzeitig endet? */
+const partialKnownAt = (trip, i) =>
+  trip.stops.slice(i + 1).filter((x) => x.c && x.cAt).map((x) => x.cAt).sort()[0] ?? null;
+
 function stopOutcome(trip, i) {
   if (trip.stops[i].c || trip.cancelled) return "cancelled";
   return endsEarly(trip, i) ? "partial" : "ran";
@@ -417,11 +461,12 @@ async function finalize(db, now) {
       // Signal zählt nur, wenn es bekannt war, bevor der Ausfall hier gemeldet wurde
       const before = (t) => (t && t <= s.d && (!myAt || t < myAt) ? 1 : 0);
       writes.push(db.prepare(
-        `INSERT OR REPLACE INTO outcomes(trip, station, dir, dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT OR REPLACE INTO outcomes(trip, station, dir, dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather, partial_known_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
       ).bind(trip.key, s.id, trip.dir, s.d, stopOutcome(trip, i), myAt, late(s),
         before(upstreamCancel(trip, i)?.cAt), inb?.endCancelled ? before(inb.endCAt) : 0, conf.get(i)?.delay ?? 0,
-        weatherCategory(weatherAt(wmap, s.d))?.key ?? (weatherAt(wmap, s.d) ? "ok" : null)));
+        weatherCategory(weatherAt(wmap, s.d))?.key ?? (weatherAt(wmap, s.d) ? "ok" : null),
+        partialKnownAt(trip, i)));
     });
     writes.push(db.prepare("UPDATE trips SET final = 1 WHERE key = ?").bind(trip.key));
   }
@@ -442,10 +487,12 @@ function model(hist, now) {
   const sig = { up: [0, 0], in: [0, 0], cf: [0, 0] };
   const push = { n: 0, sum: 0 };     // eigene Verspätung je Minute Verspätung des störenden Zuges
   const wx = {};                     // Wetterkategorie -> [n, Ausfälle]
+  let lateW = 0;                     // Teilausfälle, die erst nach der Abfahrt bekannt wurden
   for (const h of hist) {
     const hp = parseLocal(h.dep);
     const w = 0.5 ** (minutes(hp, now) / 1440 / HALF_LIFE_DAYS);
     const f = h.outcome === "ran" ? 0 : 1;
+    if (h.outcome === "partial" && (!h.partial_known_at || h.partial_known_at > h.dep)) lateW += w;
     wSum += w; fSum += w * f;
     const key = `${h.dep.slice(11)}|${dayGroup(hp)}`;
     const s = slots.get(key) ?? { w: 0, f: 0 };
@@ -469,7 +516,8 @@ function model(hist, now) {
     return [w.key, odds((c + priorP * WEATHER_PRIOR_N) / (n + WEATHER_PRIOR_N)) / odds(pOk)];
   }));
   return {
-    rLine, slots, leads, wxOr, wLine: wSum, nUp: sig.up[0], nIn: sig.in[0], nConf: sig.cf[0],
+    rLine, slots, leads, wxOr, wLine: wSum,
+    lateRate: (lateW + PRIOR_LATE_PARTIAL * LATE_PARTIAL_N) / (wSum + LATE_PARTIAL_N), nUp: sig.up[0], nIn: sig.in[0], nConf: sig.cf[0],
     pUp: (sig.up[1] + PRIOR_FAIL_IF_UPSTREAM * SIGNAL_PRIOR_N) / (sig.up[0] + SIGNAL_PRIOR_N),
     pIn: (sig.in[1] + PRIOR_FAIL_IF_INBOUND * SIGNAL_PRIOR_N) / (sig.in[0] + SIGNAL_PRIOR_N),
     pConf: (sig.cf[1] + PRIOR_FAIL_IF_CONFLICT * SIGNAL_PRIOR_N) / (sig.cf[0] + SIGNAL_PRIOR_N),
@@ -556,9 +604,16 @@ async function predictOne(db, trip, i, m, today, now, fresh, line, wmap, calib) 
   // Unsicherheit: wie viele vergleichbare Fahrten stecken in der Grundschätzung?
   const nEff = sl.w + SLOT_SHRINK * Math.min(1, m.wLine / 30) + 2;
   const clamp = (x) => Math.min(Math.max(x, 0.005), 0.995);
-  const p = apply(p0, 0);
-  const pHi = apply(clamp(p0 + Z * sd(p0, nEff)), 1);
-  const pLo = apply(clamp(p0 - Z * sd(p0, nEff)), -1);
+  // Späte Teilausfälle (erst nach Abfahrt gemeldet) sind vorher unsichtbar: dieser Anteil wird
+  // nicht durch "bisher nichts gemeldet" gesenkt, sondern am Ende wieder aufgeschlagen.
+  const pLate = Math.min(m.lateRate, p0 * 0.9);
+  const pc0 = (p0 - pLate) / (1 - pLate);
+  const withLate = (x) => 1 - (1 - x) * (1 - pLate);
+  const p = withLate(apply(pc0, 0));
+  const pHi = withLate(apply(clamp(pc0 + Z * sd(p0, nEff)), 1));
+  const pLo = withLate(apply(clamp(pc0 - Z * sd(p0, nEff)), -1));
+  if (m.lateRate >= 0.03 && m.wLine >= 20) reasons.push({ level: "info",
+    text: `${Math.round(m.lateRate * 100)} % der Fahrten enden unterwegs vorzeitig, gemeldet erst nach der Abfahrt` });
   const run = (x) => Math.min(Math.max(1 - x, 0.01), 0.99);
   const range = [run(pHi), run(pLo)];
   const nSlot = Math.round(sl.w);
@@ -597,7 +652,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     ?? { id: POLL_STATION, name: "Werne a. d. Lippe" };
 
   const { results: hist } = await db.prepare(
-    `SELECT dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather FROM outcomes
+    `SELECT dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather, partial_known_at FROM outcomes
      WHERE station = ? AND dir = ? AND dep >= ? AND dep < ?`
   ).bind(st.id, dir, fmt(addMin(now, -HISTORY_DAYS * 1440)), fmt(now).slice(0, 10)).all();
   const m = model(hist, now);
@@ -615,7 +670,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     const failed = stopOutcome(t, i) !== "ran";
     if (dep < now && dep >= addMin(now, -TODAY_WINDOW_H * 60)) today.push({ trip: t.key, failed });
     else if (dep >= now && dep <= addMin(now, 120) && failed) today.push({ trip: t.key, failed: true });
-    if (addMin(dep, late(t.stops[i])) >= addMin(now, -1)) upcoming.push([t, i]);
+    if (addMin(dep, t.stops[i].c ? 0 : late(t.stops[i])) >= now) upcoming.push([t, i]);   // noch nicht abgefahren
   }
   upcoming.sort((a, b) => (a[0].stops[a[1]].d < b[0].stops[b[1]].d ? -1 : 1));
 
@@ -652,6 +707,35 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     });
   }
 
+  // Bahnen, die hier schon abgefahren, aber noch nicht am Ziel sind ("Deine Bahn ist unterwegs")
+  const onboard = [];
+  for (const t of rows.map(rowToTrip)) {
+    const i = t.stops.findIndex((x) => x.id === st.id);
+    if (i < 0 || !t.stops[i].d || t.stops[i].c || t.cancelled) continue;
+    const gone = addMin(parseLocal(t.stops[i].d), late(t.stops[i]));
+    if (gone >= now || minutes(gone, now) > 120) continue;      // noch nicht abgefahren: steht oben als "nächste Bahn"
+    const end = endsEarly(t, i);
+    const lastIdx = end ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : t.stops.length - 1;
+    const last = t.stops[lastIdx];
+    const eta = addMin(parseLocal(last.a ?? last.d), late(last));
+    if (minutes(eta, now) > 5) continue;                         // angekommen
+    const k = t.stops.findIndex((x, n) => n > i && !x.c && addMin(parseLocal(sDep(x)), late(x)) >= now);
+    const prev = k > 0 ? t.stops.slice(0, k).filter((x) => !x.c).at(-1) : null;
+    const nextStop = k >= 0 ? t.stops[k] : null;
+    const remaining = Math.max(0, minutes(now, eta)) / Math.max(1, minutes(gone, eta));
+    onboard.push({
+      train: `RB50 · ${t.train}`, depTime: hhmm(t.stops[i].d), destination: DIRS[dir].dest,
+      endsAt: end, endsKnownAt: hhmm(partialKnownAt(t, i)),
+      eta: fmt(eta).slice(11), etaDelay: late(last), arrPlanned: hhmm(last.a ?? last.d),
+      position: !nextStop ? `in ${last.n}` : prev && prev.id !== nextStop.id && minutes(now, addMin(parseLocal(sDep(nextStop)), late(nextStop))) > 1
+        ? `zwischen ${prev.n} und ${nextStop.n}` : `in ${nextStop.n}`,
+      pReach: end ? 0 : 1 - m.lateRate * remaining,
+      seen: t.seen_at, infos: t.infos,
+      timeline: t.stops.map((x, n) => ({ station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c,
+        mine: n === i, past: addMin(parseLocal(sDep(x)), late(x)) < now })),
+    });
+  }
+
   const { results: [last14] } = await db.prepare(
     "SELECT COUNT(*) AS n, SUM(outcome != 'ran') AS c FROM outcomes WHERE station = ? AND dir = ? AND dep >= ?"
   ).bind(st.id, dir, fmt(addMin(now, -14 * 1440))).all();
@@ -662,7 +746,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     stations: line.length ? line : [st],
     dirs: Object.entries(DIRS).map(([id, d]) => ({ id, label: d.label })),
     departures,
-    traffic,
+    traffic, onboard,
     accuracy: { n: calib.n, brier: calib.brier, groups: calib.groups, fails30: calib.fails30, warned30: calib.warned30 },
     basis: {
       nHist: hist.length, rLine: m.rLine, pUp: m.pUp, pIn: m.pIn, pConf: m.pConf, pushRatio: m.pushRatio,

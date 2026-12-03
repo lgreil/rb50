@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS outcomes (
   sig_inbound INTEGER,            -- war vorher der Gegenzug ausgefallen?
   conflict_delay INTEGER,         -- Verspätung des störenden Zuges auf derselben Strecke (0 = keiner)
   weather TEXT,                   -- Wetter zur Abfahrt: ok | storm | snow | frost | heat | rain
+  partial_known_at TEXT,          -- seit wann bekannt ist, dass die Fahrt vorzeitig endet
   PRIMARY KEY (trip, station)
 );
 CREATE INDEX IF NOT EXISTS idx_outcomes ON outcomes(station, dir, dep);

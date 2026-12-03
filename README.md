@@ -13,6 +13,7 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 
 - **Fahrwahrscheinlichkeit** je Abfahrt ab frei wählbarer Station (Standard: Werne a. d. Lippe), in beide Richtungen, mit Spanne und Einstufung der Sicherheit
 - **Teilausfälle**: „Fährt nur bis Lünen – nicht bis Münster“
+- **Begleitung bis zum Ziel**: Die abgefahrene Bahn bleibt sichtbar und wird bis zur Ankunft weiter beobachtet, damit auch erst unterwegs gemeldete Teilausfälle („endet in Davensberg“) sofort erscheinen
 - **Frühwarnungen**, bevor die Station selbst etwas meldet: Ausfall weiter vorn, ausgefallener oder verspäteter Gegenzug (Fahrzeugumlauf), verspätete Züge auf demselben Gleis (RB50 der Gegenrichtung, ICE/IC ohne Halt)
 - **Wetter**: Sturm, Schnee/Glätte, Frost, Hitze und Starkregen als Risikofaktor
 - **Selbstkontrolle**: Jede Prognose wird mit dem tatsächlichen Ergebnis abgeglichen; systematische Abweichungen korrigiert die App selbst
@@ -23,7 +24,7 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 | | |
 |---|---|
 | **Daten** | Echtzeit-Abfahrten mit komplettem Laufweg aus der öffentlichen EFA-Auskunft (VRR/DELFI), Wetter von Open-Meteo. Kein API-Key nötig. |
-| **Backend** | Cloudflare Worker + D1. Ein Cron-Job sammelt alle 5 Minuten, beim Öffnen der App wird nachgeladen. |
+| **Backend** | Cloudflare Worker + D1. Ein Cron-Job sammelt alle 5 Minuten (Werne, Fernzüge in Münster und für fahrende Bahnen jeweils der nächste Halt bis zum Ziel), beim Öffnen der App wird nachgeladen. |
 | **Modell** | Ausfallquote je Station, Abfahrtszeit und Tagestyp (Feiertage wie Sonntag) mit zeitlich gewichteter Historie, der heutigen Lage und den Live-Signalen. Wie stark Signale und Wetter wirken, wird aus der eigenen Historie gelernt; bis genug Daten da sind, gelten konservative Annahmen. Prognosen 60/30/10 min vor Abfahrt werden protokolliert und zur Kalibrierung genutzt. |
 
 ## Deployment

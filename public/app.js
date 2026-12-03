@@ -72,6 +72,14 @@ function render(offline = false) {
   const sure = acc?.groups?.find((g) => g.label === "über 85 %");
 
   $("content").innerHTML = `
+    ${(data.onboard ?? []).map((o, k) => `
+    <button class="card onboard ${o.endsAt ? "ob-bad" : ""}" data-onboard="${k}">
+      <div class="ob-head"><span class="live"></span>Unterwegs · ${esc(o.depTime)} ab ${esc(data.station.name)}<span class="more">›</span></div>
+      <div class="ob-main">${o.endsAt
+        ? `<b class="bad">Endet in ${esc(o.endsAt)}</b> – nicht bis ${esc(o.destination)}${o.endsKnownAt ? ` <span class="muted">(gemeldet ${esc(o.endsKnownAt)})</span>` : ""}`
+        : `Fährt bis ${esc(o.destination)} · an <b class="num">${esc(o.eta)}</b>${o.etaDelay ? ` <span class="bad">+${o.etaDelay}</span>` : ""}`}</div>
+      <div class="ob-sub">${esc(o.position)}${o.endsAt ? ` · an ${esc(o.eta)}` : ` · ${pct(o.pReach)} % kommt durch`}</div>
+    </button>`).join("")}
     <section class="card hero">
       <div class="hero-row">
         <div>
@@ -149,6 +157,21 @@ function depSheet(d) {
     ${d.reasons.length ? `<div class="sec"><h4>Warum</h4>${d.reasons.map((r) => `<div class="why"><span class="dot ${r.level}"></span><span>${esc(r.text)}</span></div>`).join("")}</div>` : ""}
     ${d.infos?.length ? `<div class="sec"><h4>Meldungen</h4>${d.infos.map((t) => `<div class="why"><span class="dot bad"></span><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
     <div class="sec"><h4>Zuglauf</h4><ul class="stops">${d.timeline.map((s) => `
+      <li class="${[s.past && "past", s.mine && "mine", s.cancelled && "x"].filter(Boolean).join(" ")}">
+        <span class="num">${s.time ?? ""}</span><span>${esc(s.station)}</span>
+        <span>${s.cancelled ? "fällt aus" : s.delay ? `<span class="bad">+${s.delay}</span>` : ""}</span></li>`).join("")}</ul></div>`);
+}
+
+function onboardSheet(o) {
+  openSheet(`Unterwegs: ${o.depTime} ab ${data.station.name}`, `
+    <div class="verdict ${o.endsAt ? "v-bad" : "v-good"}" style="margin-top:0">${o.endsAt
+      ? `Endet in ${esc(o.endsAt)} – nicht bis ${esc(o.destination)}`
+      : `Fährt bis ${esc(o.destination)} · Ankunft ${esc(o.eta)}${o.etaDelay ? ` (+${o.etaDelay})` : ""}`}</div>
+    <div class="sec"><h4>Wo ist die Bahn?</h4><div class="why"><span class="dot"></span><span>${esc(o.position)} · Live-Daten von ${esc(o.seen?.slice(11) ?? "?")} Uhr</span></div>
+      ${o.endsAt ? `<div class="why"><span class="dot bad"></span><span>Teilausfall gemeldet${o.endsKnownAt ? ` um ${esc(o.endsKnownAt)}` : ""} – Anschluss ab ${esc(o.endsAt)} planen</span></div>`
+        : `<div class="why"><span class="dot"></span><span>Bis zur Ankunft wird die Bahn weiter beobachtet. Späte Teilausfälle meldet die App hier sofort.</span></div>`}</div>
+    ${o.infos?.length ? `<div class="sec"><h4>Meldungen</h4>${o.infos.map((t) => `<div class="why"><span class="dot bad"></span><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
+    <div class="sec"><h4>Zuglauf</h4><ul class="stops">${o.timeline.map((s) => `
       <li class="${[s.past && "past", s.mine && "mine", s.cancelled && "x"].filter(Boolean).join(" ")}">
         <span class="num">${s.time ?? ""}</span><span>${esc(s.station)}</span>
         <span>${s.cancelled ? "fällt aus" : s.delay ? `<span class="bad">+${s.delay}</span>` : ""}</span></li>`).join("")}</ul></div>`);
@@ -238,6 +261,8 @@ $("dirs").addEventListener("click", (e) => {
 });
 $("station").addEventListener("change", (e) => { station = e.target.value; localStorage.setItem("station", station); reset(); });
 $("content").addEventListener("click", (e) => {
+  const ob = e.target.closest("[data-onboard]");
+  if (ob) return onboardSheet(data.onboard[+ob.dataset.onboard]);
   const dep = e.target.closest("[data-dep]");
   if (dep) return depSheet(data.departures[+dep.dataset.dep]);
   const s = e.target.closest("[data-sheet]")?.dataset.sheet;
