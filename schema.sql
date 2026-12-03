@@ -1,0 +1,48 @@
+-- Laufende RB50-Fahrten mit komplettem Laufweg (Rohdaten, werden nach 3 Tagen gelöscht)
+CREATE TABLE IF NOT EXISTS trips (
+  key TEXT PRIMARY KEY,           -- Zugnummer@Datum
+  dir TEXT NOT NULL,              -- 'ms' Richtung Münster | 'do' Richtung Dortmund
+  train TEXT,
+  line_id TEXT,
+  first_dep TEXT,                 -- geplante Abfahrt am Startbahnhof 'YYYY-MM-DD HH:MM' (Berlin)
+  last_arr TEXT,                  -- geplante Ankunft am Ziel
+  stops TEXT NOT NULL,            -- JSON: [{id,n,a,d,ae,de,c,cAt,pl}]
+  cancelled INTEGER DEFAULT 0,
+  c_at TEXT,                      -- seit wann die ganze Fahrt als Ausfall bekannt ist
+  infos TEXT,                     -- JSON: Störungsmeldungen
+  seen_at TEXT,                   -- zuletzt in den Live-Daten gesehen
+  final INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_trips_dir ON trips(dir, first_dep);
+CREATE INDEX IF NOT EXISTS idx_trips_arr ON trips(last_arr);
+CREATE INDEX IF NOT EXISTS idx_trips_final ON trips(final, last_arr);
+
+-- Ergebnis je Fahrt und Station (Grundlage der Statistik, bleibt dauerhaft)
+CREATE TABLE IF NOT EXISTS outcomes (
+  trip TEXT NOT NULL,
+  station TEXT NOT NULL,
+  dir TEXT NOT NULL,
+  dep TEXT NOT NULL,              -- geplante Abfahrt an dieser Station
+  outcome TEXT NOT NULL,          -- ran | partial | cancelled
+  cancel_known_at TEXT,
+  delay INTEGER,
+  sig_upstream INTEGER,           -- war vorher weiter vorn ein Ausfall gemeldet?
+  sig_inbound INTEGER,            -- war vorher der Gegenzug ausgefallen?
+  conflict_delay INTEGER,         -- Verspätung des störenden Zuges auf derselben Strecke (0 = keiner)
+  PRIMARY KEY (trip, station)
+);
+CREATE INDEX IF NOT EXISTS idx_outcomes ON outcomes(station, dir, dep);
+
+-- Fernzüge ohne Halt zwischen Dortmund und Münster (fahren über Lünen/Werne)
+CREATE TABLE IF NOT EXISTS longdist (
+  key TEXT PRIMARY KEY,
+  dir TEXT NOT NULL,              -- 'ms' nach Münster | 'do' nach Dortmund
+  train TEXT,
+  d0 TEXT, a1 TEXT,               -- geplante Abfahrt Start / Ankunft Ziel
+  d0e TEXT, a1e TEXT,             -- Prognosen
+  cancelled INTEGER DEFAULT 0,
+  seen_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_longdist ON longdist(d0);
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
