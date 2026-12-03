@@ -1,64 +1,57 @@
-# RB50 – fährt sie?
+# RB50 · Fährt sie?
 
-Handy-App (PWA) für iPhone und Android. Sie zeigt für die nächsten RB50 ab deiner Station (Standard: **Werne a. d. Lippe**), wie wahrscheinlich die Bahn **kommt und bis zum Ziel durchfährt** (Münster bzw. Dortmund).
+Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – Münster** schätzt, ob die nächste Bahn kommt und bis zum Ziel durchfährt. Gebaut für den Moment am Bahnsteig.
 
-**Datenquelle:** die öffentliche Fahrplanauskunft EFA (efa.vrr.de). Sie enthält die deutschlandweiten DELFI-Daten mit Echtzeit, auch für die eurobahn. Du brauchst **keinen API-Key**.
-Diese Schnittstelle ist nicht offiziell dokumentiert und kann sich ändern. Die App fragt sie sparsam ab: alle 5 Minuten (Werne + Fernzüge in Münster), und wenn die App offen ist, höchstens alle 1,5 Minuten.
+<p align="center">
+  <img src="docs/dashboard.png" alt="Dashboard mit nächster Bahn, Lage-Kacheln und Abfahrten" width="280">
+  &nbsp;
+  <img src="docs/details.png" alt="Detailansicht mit Sicherheit, Gründen und Zuglauf" width="280">
+  <br><sub>Dashboard und Detailansicht (simulierte Daten)</sub>
+</p>
 
-## Was die App am Gleis prüft
+## Funktionen
 
-Jede Abfrage liefert pro Fahrt den kompletten Laufweg von Dortmund bis Münster mit Echtzeit an jedem Halt. Daraus erkennt die App:
+- **Fahrwahrscheinlichkeit** je Abfahrt ab frei wählbarer Station (Standard: Werne a. d. Lippe), in beide Richtungen, mit Spanne und Einstufung der Sicherheit
+- **Teilausfälle**: „Fährt nur bis Lünen – nicht bis Münster“
+- **Frühwarnungen**, bevor die Station selbst etwas meldet: Ausfall weiter vorn, ausgefallener oder verspäteter Gegenzug (Fahrzeugumlauf), verspätete Züge auf demselben Gleis (RB50 der Gegenrichtung, ICE/IC ohne Halt)
+- **Wetter**: Sturm, Schnee/Glätte, Frost, Hitze und Starkregen als Risikofaktor
+- **Selbstkontrolle**: Jede Prognose wird mit dem tatsächlichen Ergebnis abgeglichen; systematische Abweichungen korrigiert die App selbst
+- **Dashboard**: das Wichtige auf einen Blick, Details (Zuglauf, Streckenlage, Wetter, Statistik, Treffsicherheit) per Antippen
 
-| Signal | Anzeige |
+## Funktionsweise
+
+| | |
 |---|---|
-| Ausfall an deiner Station gemeldet | „Fällt aus“ (3 %) |
-| Ein Halt hinter dir fällt aus | „Fährt nur bis Lünen – nicht bis Münster“ |
-| Weiter vorn fällt die Fahrt aus, bei dir noch nicht | Risiko steigt. Wie stark, lernt die App aus der Historie |
-| Der Gegenzug (meist dasselbe Fahrzeug) fällt aus | Risiko steigt, ebenfalls gelernt |
-| Der Gegenzug ist verspätet | „hier ca. +X min“, auch wenn die DB es noch nicht anzeigt |
-| **Streckenlage:** Ein anderer Zug auf demselben, teils eingleisigen Gleis (RB50 der Gegenrichtung, ICE/IC ohne Halt zwischen Dortmund und Münster) kommt verspätet um deine Abfahrt herum vorbei | Hinweis mit Zug und Verspätung. Die App lernt, wie viel davon bei deiner Bahn ankommt und ob sie dann öfter vorzeitig endet |
-| Der Zug ist überfällig und es gibt keine neue Prognose | Warnhinweis |
-| Störungsmeldungen | werden als Text angezeigt |
+| **Daten** | Echtzeit-Abfahrten mit komplettem Laufweg aus der öffentlichen EFA-Auskunft (VRR/DELFI), Wetter von Open-Meteo. Kein API-Key nötig. |
+| **Backend** | Cloudflare Worker + D1. Ein Cron-Job sammelt alle 5 Minuten, beim Öffnen der App wird nachgeladen. |
+| **Modell** | Ausfallquote je Station, Abfahrtszeit und Tagestyp (Feiertage wie Sonntag) mit zeitlich gewichteter Historie, der heutigen Lage und den Live-Signalen. Wie stark Signale und Wetter wirken, wird aus der eigenen Historie gelernt; bis genug Daten da sind, gelten konservative Annahmen. Prognosen 60/30/10 min vor Abfahrt werden protokolliert und zur Kalibrierung genutzt. |
 
-Dazu kommt die Statistik: die Ausfallquote je Abfahrtszeit und Tagestyp, die Lage heute, und wie früh Ausfälle normalerweise gemeldet werden.
-Tippe in der Liste auf eine Bahn, um Gründe und Zuglauf zu sehen.
+## Deployment
 
-## Einrichtung (ca. 10 Minuten, kostenlos)
+Voraussetzung: kostenloses Cloudflare-Konto.
 
-1. Kostenloses Cloudflare-Konto anlegen: https://dash.cloudflare.com/sign-up
-2. In PowerShell im Ordner `rb50-app`:
-
-```powershell
+```bash
 npx wrangler login
-```
-```powershell
-npx wrangler d1 create rb50
-```
-Die ausgegebene `database_id` in `wrangler.toml` eintragen, dann:
-```powershell
+npx wrangler d1 create rb50          # database_id in wrangler.toml eintragen
 npx wrangler d1 execute rb50 --remote --file schema.sql
-```
-```powershell
 npx wrangler deploy
 ```
 
-Bereits eingerichtet: https://rb50.ailabortae.workers.dev (Datenbank `rb50`). Für Updates reicht `npx wrangler deploy`.
-3. Die angezeigte Adresse (`https://rb50.<name>.workers.dev`) auf dem Handy öffnen:
-   - **iPhone:** in Safari → Teilen → „Zum Home-Bildschirm“
-   - **Android:** in Chrome → ⋮ → „App installieren“
+Danach die Worker-URL auf dem Handy öffnen und zum Home-Bildschirm hinzufügen.
 
-Ab dem Deployment sammelt der Worker alle 5 Minuten Daten. Nach 2–3 Wochen sind die Prozentzahlen je Abfahrtszeit aussagekräftig.
-Die Live-Signale (Ausfall, Teilausfall, Gegenzug) wirken sofort.
+## Entwicklung
 
-## Lokal testen
+```bash
+node test/dev-server.mjs --live   # App lokal mit echten Daten auf :8787
+node test/dev-server.mjs          # mit simulierten Daten (4 Wochen Historie)
+node test/sim.mjs                 # Simulation inkl. Ausfälle, Teilausfälle, Wetter
+node test/live-check.mjs          # aktuelle Auswertung für Werne im Terminal
+```
 
-- `node test/live-check.mjs`: fragt die echten Daten für Werne ab und zeigt die Auswertung.
-- `node test/sim.mjs`: simuliert 4 Wochen mit Ausfällen und Teilausfällen.
-- `node test/dev-server.mjs --live`: startet die App mit echten Daten auf http://localhost:8787. Ohne `--live` läuft sie mit simulierten Daten.
+Modellparameter stehen oben in [`src/core.js`](src/core.js).
 
 ## Grenzen
 
-- Die Station wird über die Abfahrtstafel in Werne beobachtet, dort halten alle RB50. Fahrten in Richtung Münster werden deshalb nur bis Werne verfolgt. Öffnest du die App für eine andere Station, wird auch diese abgefragt.
-- Wie zuverlässig die EFA Teilausfälle meldet, hängt davon ab, was eurobahn bzw. DB einspeisen. Das zeigt sich erst bei echten Ausfällen.
-- Die Fernzüge (z. B. ICE 612, 611) kommen aus der Abfahrts- und Ankunftstafel in Münster. Als Streckenzüge gelten alle, die ohne Zwischenhalt zwischen Dortmund Hbf und Münster fahren. Wann sie an Werne vorbeifahren, schätzt die App aus der Fahrzeit.
-- Zum Fahrplanwechsel (Mitte Dezember) ändern sich die internen Linien-IDs. Die App erkennt das und ermittelt sie automatisch neu.
+- Die EFA-Schnittstelle ist öffentlich, aber nicht offiziell dokumentiert.
+- Die Schätzung wird mit der Historie genauer: aussagekräftig nach etwa 2–3 Wochen Laufzeit.
+- Die Durchfahrtszeit der Fernzüge an der Station wird aus der Fahrzeit Dortmund–Münster interpoliert.

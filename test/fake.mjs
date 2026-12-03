@@ -34,6 +34,14 @@ function hash(str) {
   return ((h >>> 0) % 100000) / 100000;
 }
 
+// Wetter: an manchen Tagen Sturm (nachmittags) oder Schnee (morgens)
+export function fakeWeather(wall) {
+  const day = wall.getUTCDate(), h = wall.getUTCHours();
+  const storm = day % 7 === 3 && h >= 10 && h <= 18;
+  const snow = day % 9 === 5 && h <= 10;
+  return { t: snow ? -1 : 6, p: snow ? 0.8 : 0.1, s: snow ? 0.5 : 0, g: storm ? 75 : 20 };
+}
+
 export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:j26"] } = {}) {
   const trips = new Map();
   // ICE ohne Halt: Dortmund :25 -> Münster :54 und Münster :02 -> Dortmund :32
@@ -52,6 +60,9 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
     let rate = 0.08;
     if (dir === "ms" && fmt(start).slice(11) === "06:35") rate = 0.35;   // Problemzug
     if (start.getUTCDate() % 4 === 0) rate = 0.4;                          // Störungstag
+    const wx = fakeWeather(addMin(start, 20));
+    if (wx.g >= 60) rate += 0.3;                                           // Sturm
+    if (wx.s > 0) rate += 0.15;                                            // Schnee
     let fail = r("f") < rate;
     if (depth < 3) { // Fahrzeugumlauf: Gegenzug kommt 9 bzw. 8 min vorher an
       const inb = trip(dir === "ms" ? "do" : "ms", addMin(start, dir === "ms" ? -RUN - 9 : -RUN - 8), depth + 1);
@@ -104,6 +115,16 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
 
   const fetchJson = async (path) => {
     const now = clock();
+    if (path.startsWith("https://api.open-meteo.com")) {
+      const time = [], cols = { temperature_2m: [], precipitation: [], snowfall: [], wind_gusts_10m: [] };
+      const start = new Date(Math.floor(+now / 864e5) * 864e5 - 2 * 864e5);
+      for (let i = 0; i < 96; i++) {
+        const t = addMin(start, i * 60), w = fakeWeather(t);
+        time.push(fmt(t).replace(" ", "T"));
+        cols.temperature_2m.push(w.t); cols.precipitation.push(w.p); cols.snowfall.push(w.s); cols.wind_gusts_10m.push(w.g);
+      }
+      return { hourly: { time, ...cols } };
+    }
     const q = new URLSearchParams(path.split("?")[1]);
     const stationId = q.get("name_dm");
     const lines = q.getAll("line");

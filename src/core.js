@@ -25,12 +25,28 @@ const SIGNAL_PRIOR_N = 5;
 const PRIOR_FAIL_IF_UPSTREAM = 0.6;
 const PRIOR_FAIL_IF_INBOUND = 0.5;
 const P_RUN_IF_CANCELLED = 0.03;
+const Z = 1.28;                  // 80-%-Spanne für die Unsicherheit der Schätzung
+const LOG_LEADS = [60, 30, 10];  // zu diesen Zeitpunkten vor Abfahrt wird die Prognose protokolliert
+const CALIB_K = 20;              // so viele geprüfte Prognosen braucht ein Bereich, um halb zu zählen
 const TURN_MIN = 3;              // Mindestwendezeit am Endbahnhof
 const OBSERVED_WINDOW = 15;      // Halt gilt als beobachtet, wenn Fahrt bis x min vorher gesehen wurde
 const PRIOR_FAIL_IF_CONFLICT = 0.12; // verspäteter Zug auf demselben Gleis kurz vor/nach mir (wird gelernt)
 const CONFLICT_WINDOW = 12;      // ± Minuten um meine Abfahrt, in denen ein anderer Zug stört
 const CONFLICT_MIN_DELAY = 5;    // ab so viel Verspätung zählt der andere Zug als Störung
 const CONFLICT_PRIOR_PUSH = 0.5; // Annahme: ich warte ca. halb so lange, wie der andere Zug zu spät ist
+
+// Wetter (Open-Meteo, Punkt bei Werne). Kategorien mit angenommenem Faktor auf die Ausfall-Odds,
+// der mit wachsender Historie durch den gemessenen Wert ersetzt wird.
+const WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=51.66&longitude=7.63"
+  + "&hourly=temperature_2m,precipitation,snowfall,wind_gusts_10m&timezone=Europe%2FBerlin&past_days=2&forecast_days=2";
+const WEATHER = [
+  { key: "storm", label: (h) => `Sturmböen bis ${Math.round(h.g)} km/h`, test: (h) => h.g >= 60, or: 3 },
+  { key: "snow", label: () => "Schnee oder Glätte", test: (h) => h.s > 0 || (h.t <= 0.5 && h.p > 0), or: 2.5 },
+  { key: "frost", label: (h) => `Strenger Frost (${Math.round(h.t)} °C)`, test: (h) => h.t <= -5, or: 1.5 },
+  { key: "heat", label: (h) => `Hitze (${Math.round(h.t)} °C)`, test: (h) => h.t >= 30, or: 1.5 },
+  { key: "rain", label: (h) => `Starkregen (${h.p} mm/h)`, test: (h) => h.p >= 4, or: 1.5 },
+];
+const WEATHER_PRIOR_N = 8;
 
 // ---------------------------------------------------------------- Zeit
 // Intern: "Wanduhr"-Dates (UTC-Felder = Berliner Uhrzeit), gespeichert als 'YYYY-MM-DD HH:MM'.
@@ -58,6 +74,49 @@ const minutes = (a, b) => (b - a) / 60000;
 const iso2wall = (iso) => (iso ? fmt(berlinNow(new Date(iso))) : null);
 const hhmm = (s) => s?.slice(11) ?? null;
 const delayOf = (planned, est) => (planned && est ? Math.round(minutes(parseLocal(planned), parseLocal(est))) : null);
+
+// ---------------------------------------------------------------- Wetter & Feiertage
+
+/** Wetter stündlich holen (höchstens einmal pro Stunde) und die letzten Tage aufheben. */
+export async function updateWeather(db, fetchJson, now) {
+  const at = await getMeta(db, "weather_at");
+  if (at && at > fmt(addMin(now, -60))) return;
+  const d = await fetchJson(WEATHER_URL);
+  const h = d?.hourly;
+  if (!h?.time) return;
+  const map = JSON.parse((await getMeta(db, "weather")) ?? "{}");
+  h.time.forEach((t, i) => {
+    map[t.replace("T", " ").slice(0, 13)] = {
+      t: h.temperature_2m[i], p: h.precipitation[i], s: h.snowfall[i], g: h.wind_gusts_10m[i],
+    };
+  });
+  const cutoff = fmt(addMin(now, -4 * 1440)).slice(0, 13);
+  for (const k of Object.keys(map)) if (k < cutoff) delete map[k];
+  await db.batch([setMeta(db, "weather", JSON.stringify(map)), setMeta(db, "weather_at", fmt(now))]);
+}
+const weatherAt = (map, wall) => map?.[wall.slice(0, 13)] ?? null;
+/** Schlimmste zutreffende Wetterkategorie zu einer Stunde (oder null). */
+export function weatherCategory(h) {
+  if (!h) return null;
+  const c = WEATHER.find((w) => w.test(h));
+  return c ? { key: c.key, label: c.label(h) } : null;
+}
+
+/** Gesetzliche Feiertage NRW – zählen wie Sonntag. */
+const holidayCache = new Map();
+function holidays(year) {
+  if (!holidayCache.has(year)) {
+    const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const easter = Date.UTC(year, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+    const rel = [-2, 1, 39, 50, 60].map((o) => fmt(new Date(easter + o * 864e5)).slice(0, 10));
+    const fixed = ["01-01", "05-01", "10-03", "11-01", "12-25", "12-26"].map((x) => `${year}-${x}`);
+    holidayCache.set(year, new Set([...rel, ...fixed]));
+  }
+  return holidayCache.get(year);
+}
+const isHoliday = (d) => holidays(d.getUTCFullYear()).has(fmt(d).slice(0, 10));
 
 // ---------------------------------------------------------------- EFA
 
@@ -179,9 +238,63 @@ export async function collect(db, fetchJson, stationId = POLL_STATION, now = ber
   await db.batch(writes);
   if (stationId === POLL_STATION) {
     try { await collectLongDistance(db, fetchJson, now); } catch (e) { console.error("Fernzüge:", e.message); }
+    try { await updateWeather(db, fetchJson, now); } catch (e) { console.error("Wetter:", e.message); }
   }
   await finalize(db, now);
+  if (stationId === POLL_STATION) {
+    try { await logPredictions(db, now); } catch (e) { console.error("Prognose-Log:", e.message); }
+  }
   return parsed.length;
+}
+
+/** Prognose für die nächsten Abfahrten in Werne festhalten, um sie später mit der Realität zu vergleichen. */
+async function logPredictions(db, now) {
+  const writes = [];
+  for (const dir of Object.keys(DIRS)) {
+    const st = await status(db, POLL_STATION, dir, now, 2);
+    for (const d of st.departures) {
+      const left = minutes(now, parseLocal(d.planned));
+      const lead = LOG_LEADS.find((L) => left <= L && left > L - 10);
+      if (lead == null) continue;
+      writes.push(db.prepare(
+        "INSERT OR IGNORE INTO predictions(trip, station, lead, p_raw, p_shown, at) VALUES (?,?,?,?,?,?)"
+      ).bind(d.trip, POLL_STATION, lead, d.pRaw, d.pRun, fmt(now)));
+    }
+  }
+  if (writes.length) await db.batch(writes);
+}
+
+/** Wie gut lagen frühere Prognosen? Liefert Kalibrierung (je 10-%-Bereich) und Kennzahlen. */
+export async function accuracy(db, now = berlinNow(), days = 60) {
+  const { results } = await db.prepare(
+    `SELECT p.lead, p.p_raw, p.p_shown, o.outcome FROM predictions p
+     JOIN outcomes o ON o.trip = p.trip AND o.station = p.station
+     WHERE p.at >= ?`
+  ).bind(fmt(addMin(now, -days * 1440))).all();
+  const bins = Array.from({ length: 10 }, () => ({ n: 0, ran: 0 }));
+  const shown = [
+    { label: "unter 60 %", lo: 0, hi: 0.6 }, { label: "60–85 %", lo: 0.6, hi: 0.85 }, { label: "über 85 %", lo: 0.85, hi: 1.01 },
+  ].map((b) => ({ ...b, n: 0, ran: 0, sum: 0 }));
+  let brier = 0, fails = 0, warned = 0;
+  for (const r of results) {
+    const ran = r.outcome === "ran" ? 1 : 0;
+    const b = bins[Math.min(9, Math.floor(r.p_raw * 10))]; b.n++; b.ran += ran;
+    const g = shown.find((x) => r.p_shown >= x.lo && r.p_shown < x.hi); g.n++; g.ran += ran; g.sum += r.p_shown;
+    brier += (r.p_shown - ran) ** 2;
+    if (r.lead === 30 && !ran) { fails++; if (r.p_shown < 0.6) warned++; }
+  }
+  return {
+    n: results.length, brier: results.length ? brier / results.length : null,
+    bins, groups: shown.map(({ label, n, ran, sum }) => ({ label, n, ran, avg: n ? sum / n : null })),
+    fails30: fails, warned30: warned,
+  };
+}
+
+/** Selbstkorrektur: Modellwert in Richtung der tatsächlich beobachteten Quote dieses Bereichs schieben. */
+function calibrate(pRun, calib) {
+  const b = calib?.bins?.[Math.min(9, Math.floor(pRun * 10))];
+  if (!b?.n) return pRun;
+  return (b.ran + pRun * CALIB_K) / (b.n + CALIB_K);
 }
 
 /** Fernzüge, die ohne Halt zwischen Dortmund und Münster fahren (also über Lünen/Werne). */
@@ -294,6 +407,7 @@ async function finalize(db, now) {
     const trip = rowToTrip(r);
     const inb = await inbound(db, trip);
     const line = await lineStations(db);
+    const wmap = JSON.parse((await getMeta(db, "weather")) ?? "{}");
     const conf = new Map();
     for (const [i, s] of trip.stops.entries()) if (s.d) conf.set(i, (await conflicts(db, trip, i, line))[0] ?? null);
     trip.stops.forEach((s, i) => {
@@ -303,10 +417,11 @@ async function finalize(db, now) {
       // Signal zählt nur, wenn es bekannt war, bevor der Ausfall hier gemeldet wurde
       const before = (t) => (t && t <= s.d && (!myAt || t < myAt) ? 1 : 0);
       writes.push(db.prepare(
-        `INSERT OR REPLACE INTO outcomes(trip, station, dir, dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`
+        `INSERT OR REPLACE INTO outcomes(trip, station, dir, dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
       ).bind(trip.key, s.id, trip.dir, s.d, stopOutcome(trip, i), myAt, late(s),
-        before(upstreamCancel(trip, i)?.cAt), inb?.endCancelled ? before(inb.endCAt) : 0, conf.get(i)?.delay ?? 0));
+        before(upstreamCancel(trip, i)?.cAt), inb?.endCancelled ? before(inb.endCAt) : 0, conf.get(i)?.delay ?? 0,
+        weatherCategory(weatherAt(wmap, s.d))?.key ?? (weatherAt(wmap, s.d) ? "ok" : null)));
     });
     writes.push(db.prepare("UPDATE trips SET final = 1 WHERE key = ?").bind(trip.key));
   }
@@ -317,7 +432,7 @@ async function finalize(db, now) {
 
 // ---------------------------------------------------------------- Schätzen
 
-const dayGroup = (d) => (d.getUTCDay() === 0 ? "So" : d.getUTCDay() === 6 ? "Sa" : "Mo-Fr");
+const dayGroup = (d) => (d.getUTCDay() === 0 || isHoliday(d) ? "So" : d.getUTCDay() === 6 ? "Sa" : "Mo-Fr");
 const odds = (p) => p / (1 - p);
 
 function model(hist, now) {
@@ -326,6 +441,7 @@ function model(hist, now) {
   const leads = [];
   const sig = { up: [0, 0], in: [0, 0], cf: [0, 0] };
   const push = { n: 0, sum: 0 };     // eigene Verspätung je Minute Verspätung des störenden Zuges
+  const wx = {};                     // Wetterkategorie -> [n, Ausfälle]
   for (const h of hist) {
     const hp = parseLocal(h.dep);
     const w = 0.5 ** (minutes(hp, now) / 1440 / HALF_LIFE_DAYS);
@@ -337,13 +453,23 @@ function model(hist, now) {
     if (h.outcome === "cancelled" && h.cancel_known_at) leads.push(minutes(parseLocal(h.cancel_known_at), hp));
     if (h.sig_upstream) { sig.up[0]++; sig.up[1] += f; }
     if (h.sig_inbound) { sig.in[0]++; sig.in[1] += f; }
+    if (h.weather) { const x = (wx[h.weather] ??= [0, 0]); x[0]++; x[1] += f; }
     if (h.conflict_delay > 0) {
       sig.cf[0]++; sig.cf[1] += f;
       if (!f) { push.n++; push.sum += (h.delay ?? 0) / h.conflict_delay; }
     }
   }
+  const rLine = (fSum + PRIOR_FAIL * PRIOR_STRENGTH) / (wSum + PRIOR_STRENGTH);
+  // Wetterfaktor als Odds-Verhältnis gegenüber "normalem" Wetter, Annahme -> gemessen
+  const ok = wx.ok ?? [0, 0];
+  const pOk = (ok[1] + rLine * WEATHER_PRIOR_N) / (ok[0] + WEATHER_PRIOR_N);
+  const wxOr = Object.fromEntries(WEATHER.map((w) => {
+    const [n, c] = wx[w.key] ?? [0, 0];
+    const priorP = (odds(pOk) * w.or) / (1 + odds(pOk) * w.or);
+    return [w.key, odds((c + priorP * WEATHER_PRIOR_N) / (n + WEATHER_PRIOR_N)) / odds(pOk)];
+  }));
   return {
-    rLine: (fSum + PRIOR_FAIL * PRIOR_STRENGTH) / (wSum + PRIOR_STRENGTH), slots, leads,
+    rLine, slots, leads, wxOr, wLine: wSum, nUp: sig.up[0], nIn: sig.in[0], nConf: sig.cf[0],
     pUp: (sig.up[1] + PRIOR_FAIL_IF_UPSTREAM * SIGNAL_PRIOR_N) / (sig.up[0] + SIGNAL_PRIOR_N),
     pIn: (sig.in[1] + PRIOR_FAIL_IF_INBOUND * SIGNAL_PRIOR_N) / (sig.in[0] + SIGNAL_PRIOR_N),
     pConf: (sig.cf[1] + PRIOR_FAIL_IF_CONFLICT * SIGNAL_PRIOR_N) / (sig.cf[0] + SIGNAL_PRIOR_N),
@@ -352,7 +478,7 @@ function model(hist, now) {
   };
 }
 
-async function predictOne(db, trip, i, m, today, now, fresh, line) {
+async function predictOne(db, trip, i, m, today, now, fresh, line, wmap, calib) {
   const s = trip.stops[i];
   const dest = DIRS[trip.dir].dest;
   const reasons = [];
@@ -365,12 +491,12 @@ async function predictOne(db, trip, i, m, today, now, fresh, line) {
 
   if (s.c || trip.cancelled) {
     reasons.push({ level: "bad", text: `Ausfall hier gemeldet${s.cAt ? ` (seit ${hhmm(s.cAt)})` : ""}` });
-    return { ...base, pRun: P_RUN_IF_CANCELLED, state: "cancelled" };
+    return { ...base, pRun: P_RUN_IF_CANCELLED, pRaw: P_RUN_IF_CANCELLED, state: "cancelled", range: [0.01, 0.1], confidence: "hoch", confidenceNote: "offiziell gemeldet" };
   }
   const end = endsEarly(trip, i);
   if (end) {
     reasons.push({ level: "bad", text: `Fährt nicht bis ${dest} – endet in ${end}` });
-    return { ...base, pRun: P_RUN_IF_CANCELLED, state: "partial", endsAt: end };
+    return { ...base, pRun: P_RUN_IF_CANCELLED, pRaw: P_RUN_IF_CANCELLED, state: "partial", endsAt: end, range: [0.01, 0.1], confidence: "hoch", confidenceNote: "offiziell gemeldet" };
   }
 
   const planned = parseLocal(s.d);
@@ -378,20 +504,27 @@ async function predictOne(db, trip, i, m, today, now, fresh, line) {
   const rSlot = (sl.f + SLOT_SHRINK * m.rLine) / (sl.w + SLOT_SHRINK);
   const others = today.filter((t) => t.trip !== trip.key);
   const rToday = (TODAY_STRENGTH * m.rLine + others.filter((t) => t.failed).length) / (TODAY_STRENGTH + others.length);
-  const o = (odds(rSlot) * odds(rToday)) / odds(m.rLine);
-  let p = o / (1 + o);
+  const wcat = weatherCategory(weatherAt(wmap, s.d));
+  const o = (odds(rSlot) * odds(rToday)) / odds(m.rLine) * (wcat ? m.wxOr[wcat.key] : 1);
+  const p0 = o / (1 + o);
+  if (wcat) reasons.push({ level: m.wxOr[wcat.key] >= 1.3 ? "warn" : "info",
+    text: `${wcat.label}${m.wxOr[wcat.key] >= 1.3 ? ` – Ausfallrisiko ca. ×${m.wxOr[wcat.key].toFixed(1)}` : ""}` });
   let signal = false;
+  // Jeder Schritt wird auf Schätzung und Spannen-Grenzen angewendet (alle Schritte sind monoton)
+  const steps = [];
+  const sd = (p, n) => Math.sqrt((p * (1 - p)) / (n + 1));
+  const floorTo = (pSig, n) => (x, bound) => Math.max(x, pSig + bound * Z * sd(pSig, n + SIGNAL_PRIOR_N));
 
   const up = upstreamCancel(trip, i);
   if (up) {
     signal = true;
-    p = Math.max(p, m.pUp);
+    steps.push(floorTo(m.pUp, m.nUp));
     reasons.push({ level: "bad", text: `Fällt weiter vorn aus (${up.n}) – hier noch nicht gemeldet` });
   }
   const inb = await inbound(db, trip);
   if (inb?.endCancelled) {
     signal = true;
-    p = Math.max(p, m.pIn);
+    steps.push(floorTo(m.pIn, m.nIn));
     reasons.push({ level: "warn", text: `Gegenzug nach ${inb.endName} fällt aus – Fahrzeug fehlt evtl.` });
   } else if (inb?.pushDelay > 0) {
     reasons.push({ level: "warn", text: `Gegenzug kommt ${inb.arrDelay} min später in ${inb.endName} an → hier ca. +${inb.pushDelay} min` });
@@ -401,7 +534,7 @@ async function predictOne(db, trip, i, m, today, now, fresh, line) {
   // Streckenlage: verspätete Züge auf demselben Gleis um meine Abfahrt herum
   const conf = await conflicts(db, trip, i, line);
   if (conf.length) {
-    p = Math.max(p, m.pConf);     // kein harter Ausfall-Hinweis: Meldevorlauf (unten) wirkt weiter
+    steps.push(floorTo(m.pConf, m.nConf));   // kein harter Ausfall-Hinweis: Meldevorlauf (unten) wirkt weiter
     const c = conf[0];
     const wait = Math.round(c.delay * m.pushRatio);
     expectedDelay = Math.max(expectedDelay, wait);
@@ -409,19 +542,48 @@ async function predictOne(db, trip, i, m, today, now, fresh, line) {
     for (const o of conf.slice(1)) reasons.push({ level: "info", text: `Außerdem auf der Strecke: ${o.train} +${o.delay} min` });
   }
 
+  // Kurz vor Abfahrt nichts gemeldet -> Risiko sinkt (auch bei Warnsignalen: je näher die Abfahrt
+  // ohne Ausfallmeldung, desto wahrscheinlicher fährt die Bahn doch)
   const left = minutes(now, planned);
-  if (!signal && left > 0 && fresh) {
+  if (left > 0 && fresh) {
     const fPrior = Math.exp(-left / LEAD_PRIOR_TAU);
     const early = m.leads.filter((L) => L >= left).length;
     const f = (early + LEAD_PRIOR_N * fPrior) / (m.leads.length + LEAD_PRIOR_N);
-    p = (p * (1 - f)) / (p * (1 - f) + (1 - p));
+    steps.push((x) => (x * (1 - f)) / (x * (1 - f) + (1 - x)));
   }
+  const apply = (x, bound) => steps.reduce((v, fn) => fn(v, bound), x);
+
+  // Unsicherheit: wie viele vergleichbare Fahrten stecken in der Grundschätzung?
+  const nEff = sl.w + SLOT_SHRINK * Math.min(1, m.wLine / 30) + 2;
+  const clamp = (x) => Math.min(Math.max(x, 0.005), 0.995);
+  const p = apply(p0, 0);
+  const pHi = apply(clamp(p0 + Z * sd(p0, nEff)), 1);
+  const pLo = apply(clamp(p0 - Z * sd(p0, nEff)), -1);
+  const run = (x) => Math.min(Math.max(1 - x, 0.01), 0.99);
+  const range = [run(pHi), run(pLo)];
+  const nSlot = Math.round(sl.w);
+  const confidenceNote = !fresh ? "keine aktuellen Live-Daten"
+    : m.wLine < 20 ? "noch kaum Historie, vor allem Annahmen und Live-Meldungen"
+    : nSlot < 3 ? "noch kaum Historie zu dieser Abfahrt"
+    : `${nSlot} vergleichbare Fahrten${signal ? ", Live-Signal" : ""}`;
+
   if (!fresh) reasons.push({ level: "warn", text: "Keine aktuellen Live-Daten – Schätzung nur aus der Statistik" });
   const overdue = minutes(addMin(planned, expectedDelay), now);
   if (overdue > 3) reasons.push({ level: "warn", text: `Seit ${Math.round(overdue)} min überfällig – keine neue Prognose` });
   if (delay >= 5) reasons.push({ level: "warn", text: `Verspätet: +${delay} min` });
 
-  return { ...base, pRun: Math.min(Math.max(1 - p, 0.01), 0.99), expectedDelay, state: signal ? "risk" : "ok" };
+  // Selbstkorrektur aus dem Abgleich früherer Prognosen mit der Realität
+  const pRaw = run(p);
+  // Fahrten mit Live-Warnsignal nicht verschieben: dafür gibt es eigene gelernte Werte (pUp, pIn)
+  const shift = (x) => (signal ? x : Math.min(Math.max(calibrate(x, calib), 0.01), 0.99));
+  const pRun = shift(pRaw);
+  const r2 = [Math.min(shift(range[0]), pRun), Math.max(shift(range[1]), pRun)];
+  const width = r2[1] - r2[0];
+  // Solange die Zahlen vor allem aus Annahmen stammen, nie "hoch" (bzw. "mittel") melden
+  const cap = m.wLine < 20 ? 1 : nSlot < 3 ? 2 : 3;
+  const byWidth = width <= 0.12 ? 3 : width <= 0.3 ? 2 : 1;
+  const confidence = ["gering", "mittel", "hoch"][Math.min(fresh ? byWidth : 1, cap) - 1];
+  return { ...base, pRun, pRaw, range: r2, confidence, confidenceNote, expectedDelay, state: signal ? "risk" : "ok" };
 }
 
 export async function lineStations(db) {
@@ -435,7 +597,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     ?? { id: POLL_STATION, name: "Werne a. d. Lippe" };
 
   const { results: hist } = await db.prepare(
-    `SELECT dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay FROM outcomes
+    `SELECT dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather FROM outcomes
      WHERE station = ? AND dir = ? AND dep >= ? AND dep < ?`
   ).bind(st.id, dir, fmt(addMin(now, -HISTORY_DAYS * 1440)), fmt(now).slice(0, 10)).all();
   const m = model(hist, now);
@@ -458,13 +620,35 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
   upcoming.sort((a, b) => (a[0].stops[a[1]].d < b[0].stops[b[1]].d ? -1 : 1));
 
   const seen = (await getMeta(db, `seen:${st.id}`)) ?? (await getMeta(db, `seen:${POLL_STATION}`));
+  const wmap = JSON.parse((await getMeta(db, "weather")) ?? "{}");
+  const wNow = weatherAt(wmap, fmt(now));
+  const calib = await accuracy(db, now);
+
+  // Streckenlage: alle Züge, die gerade auf der Strecke unterwegs sind (RB50 beide Richtungen + Fernzüge)
+  const traffic = [];
+  const { results: running } = await db.prepare(
+    "SELECT dir, train, stops FROM trips WHERE first_dep BETWEEN ? AND ? ORDER BY first_dep"
+  ).bind(fmt(addMin(now, -70)), fmt(addMin(now, 20))).all();
+  for (const r of running) {
+    const stops = JSON.parse(r.stops);
+    const cancelled = stops.some((x) => x.c);
+    const next = stops.find((x) => addMin(parseLocal(sDep(x)), late(x)) >= now) ?? stops.at(-1);
+    traffic.push({ train: `RB50 ${r.train}`, dir: r.dir, delay: late(next), cancelled, at: next.n });
+  }
+  const { results: ld } = await db.prepare("SELECT * FROM longdist WHERE d0 BETWEEN ? AND ? ORDER BY d0")
+    .bind(fmt(addMin(now, -35)), fmt(addMin(now, 15))).all();
+  for (const f of ld) {
+    traffic.push({ train: f.train, dir: f.dir, delay: Math.max(delayOf(f.d0, f.d0e) ?? 0, delayOf(f.a1, f.a1e) ?? 0, 0),
+      cancelled: !!f.cancelled, at: f.dir === "ms" ? "Dortmund → Münster" : "Münster → Dortmund" });
+  }
   const fresh = !!seen && minutes(parseLocal(seen), now) <= 15;
   const departures = [];
   for (const [t, i] of upcoming.slice(0, limit)) {
     const s = t.stops[i];
     departures.push({
       planned: s.d, time: hhmm(s.d), train: `RB50 · ${t.train}`, platform: s.pl, destination: DIRS[dir].dest,
-      ...(await predictOne(db, t, i, m, today, now, fresh, line)),
+      trip: t.key,
+      ...(await predictOne(db, t, i, m, today, now, fresh, line, wmap, calib)),
     });
   }
 
@@ -474,9 +658,12 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
 
   return {
     station: st, dir, now: fmt(now), lastSeen: seen,
+    weather: wNow && { temp: wNow.t, gusts: wNow.g, precip: wNow.p, snow: wNow.s, alert: weatherCategory(wNow)?.label ?? null },
     stations: line.length ? line : [st],
     dirs: Object.entries(DIRS).map(([id, d]) => ({ id, label: d.label })),
     departures,
+    traffic,
+    accuracy: { n: calib.n, brier: calib.brier, groups: calib.groups, fails30: calib.fails30, warned30: calib.warned30 },
     basis: {
       nHist: hist.length, rLine: m.rLine, pUp: m.pUp, pIn: m.pIn, pConf: m.pConf, pushRatio: m.pushRatio,
       nToday: today.length, cToday: today.filter((t) => t.failed).length,

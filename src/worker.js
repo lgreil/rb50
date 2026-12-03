@@ -1,14 +1,14 @@
 import { berlinNow, collect, slotStats, status, lineStations, POLL_STATION, fmt, addMin } from "./core.js";
 
-// Öffentliche EFA-Auskunft (VRR, deutschlandweite DELFI-Daten). Kein Schlüssel nötig.
+// Öffentliche EFA-Auskunft (VRR, deutschlandweite DELFI-Daten) und Open-Meteo. Kein Schlüssel nötig.
 const EFA = "https://efa.vrr.de/standard";
 const REFRESH_AFTER_MIN = 1.5; // beim Öffnen frisch abrufen, wenn älter
 
 function jsonFetcher(env) {
   if (env.__fetchJson) return env.__fetchJson; // Tests
   return async (path) => {
-    const res = await fetch(EFA + path, { headers: { Accept: "application/json", "User-Agent": "rb50-tracker" } });
-    if (!res.ok) throw new Error(`Fahrplanauskunft antwortet mit ${res.status}`);
+    const res = await fetch(path.startsWith("https://") ? path : EFA + path, { headers: { Accept: "application/json", "User-Agent": "rb50-tracker" } });
+    if (!res.ok) throw new Error(`${path.startsWith("https://") ? "Wetterdienst" : "Fahrplanauskunft"} antwortet mit ${res.status}`);
     return res.json();
   };
 }
