@@ -18,13 +18,13 @@ export function d1() {
 
 // echte Halte der RB50 (IDs aus der EFA), Fahrzeit ab Dortmund in Minuten
 export const STATIONS = [
-  ["de:05913:131", "Dortmund Hbf", 0], ["de:05913:274", "Dortmund Kirchderne Bf", 5],
-  ["de:05913:114", "Dortmund Derne Bf", 8], ["de:05978:11213", "Preußen", 11],
-  ["de:05978:16135", "Lünen Hbf", 15], ["de:05978:60001", "Werne a. d. Lippe", 20],
-  ["de:05558:15733", "Capelle (Westf)", 26], ["de:05558:16014", "Ascheberg (Westf)", 30],
-  ["de:05558:62124", "Davensberg", 35], ["de:05515:47600", "Münster-Amelsbüren", 40],
-  ["de:05515:41000", "Münster (Westf) Hbf", 51],
-].map(([id, name, off]) => ({ id, name, off }));
+  ["de:05913:131", "Dortmund Hbf", 0, 51.5172, 7.4595], ["de:05913:274", "Dortmund Kirchderne Bf", 5, 51.5453, 7.5112],
+  ["de:05913:114", "Dortmund Derne Bf", 8, 51.5671, 7.5274], ["de:05978:11213", "Preußen", 11, 51.5882, 7.5397],
+  ["de:05978:16135", "Lünen Hbf", 15, 51.6171, 7.5295], ["de:05978:60001", "Werne a. d. Lippe", 20, 51.6703, 7.6229],
+  ["de:05558:15733", "Capelle (Westf)", 26, 51.7353, 7.6111], ["de:05558:16014", "Ascheberg (Westf)", 30, 51.7830, 7.6008],
+  ["de:05558:62124", "Davensberg", 35, 51.8179, 7.5985], ["de:05515:47600", "Münster-Amelsbüren", 40, 51.8837, 7.5989],
+  ["de:05515:41000", "Münster (Westf) Hbf", 51, 51.9567, 7.6344],
+].map(([id, name, off, lat, lon]) => ({ id, name, off, lat, lon }));
 const RUN = 51;
 const addMin = (d, m) => new Date(+d + m * 60000);
 const isoUtc = (wall) => new Date(+wall - 3600e3).toISOString().replace(".000", ""); // Winterzeit
@@ -106,7 +106,7 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
     const first = s.i === 0, last = s.i === t.stops.length - 1;
     const o = {
       id: `${s.id}:91:2`, name: s.name, type: "platform",
-      parent: { id: s.id, name: s.name, type: "stop" }, properties: { platformName: "2" },
+      parent: { id: s.id, name: s.name, type: "stop", coord: [s.lat, s.lon] }, properties: { platformName: "2" },
     };
     const times = {
       ...(first ? {} : { arrivalTimePlanned: isoUtc(s.time), ...(est && { arrivalTimeEstimated: est }) }),

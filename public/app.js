@@ -44,6 +44,135 @@ function ring(p, dest) {
     <div><b class="num">${pct(p)}%</b><small>bis ${esc(dest)}</small></div></div>`;
 }
 
+// ---------------------------------------------------------------- Live-Karte
+// Echte Streckengeometrie (Koordinaten der Halte), um 90° gedreht: Norden zeigt nach rechts.
+let clockOffset = 0;                                   // Gerät vs. Berliner Serverzeit
+const wallMs = (s) => Date.parse(s.replace(" ", "T") + ":00Z");
+const nowWall = () => Date.now() - clockOffset;
+
+function projector(line, W, H, pad = 18) {
+  const lats = line.map((s) => s.lat), lons = line.map((s) => s.lon);
+  const la0 = Math.min(...lats), la1 = Math.max(...lats), lo0 = Math.min(...lons), lo1 = Math.max(...lons);
+  const kx = (W - 2 * pad) / ((la1 - la0) * 111), ky = kx;
+  const cy = H / 2, lonMid = (lo0 + lo1) / 2;
+  return (lat, lon) => [pad + (lat - la0) * 111 * kx, cy + (lon - lonMid) * 68.8 * ky];
+}
+function fracToLatLon(line, f) {
+  for (let k = 1; k < line.length; k++) {
+    const a = line[k - 1], b = line[k];
+    if (f <= b.frac || k === line.length - 1) {
+      const u = Math.min(1, Math.max(0, (f - a.frac) / Math.max(1e-6, b.frac - a.frac)));
+      return [a.lat + (b.lat - a.lat) * u, a.lon + (b.lon - a.lon) * u];
+    }
+  }
+  return [line[0].lat, line[0].lon];
+}
+/** Position eines Zuges jetzt: Anteil der Strecke (0 = Dortmund, 1 = Münster) oder null. */
+function trainFrac(tr, fracOf, now) {
+  const ev = [];
+  for (const p of tr.pts) {
+    const f = fracOf[p.id];
+    if (f == null) continue;
+    ev.push([wallMs(p.t), f]);
+    if (p.t2) ev.push([wallMs(p.t2), f]);
+  }
+  if (!ev.length) return null;
+  if (now < ev[0][0]) return ev[0][0] - now < 8 * 60000 ? { f: ev[0][1], waiting: true } : null;
+  if (now > ev.at(-1)[0]) return now - ev.at(-1)[0] < 2 * 60000 ? { f: ev.at(-1)[1], waiting: true } : null;
+  for (let k = 1; k < ev.length; k++) {
+    if (now <= ev[k][0]) {
+      const [t0, f0] = ev[k - 1], [t1, f1] = ev[k];
+      return { f: f0 + (f1 - f0) * ((now - t0) / Math.max(1, t1 - t0)), waiting: f0 === f1 };
+    }
+  }
+  return null;
+}
+const delayLvl = (t) => (t.partial || t.delay >= 10 ? "bad" : t.delay >= 3 ? "warn" : "good");
+const MAJOR = /^(Dortmund Hbf|Lünen Hbf|Davensberg|Münster \(Westf\) Hbf)$/;
+
+function mapSvg(W, H, big = false) {
+  const line = (data.stations ?? []).filter((s) => s.lat != null);
+  if (line.length < 2) return "";
+  const P = projector(line, W, H, big ? 24 : 18);
+  const fracOf = Object.fromEntries(line.map((s) => [s.id, s.frac]));
+  const pts = line.map((s) => P(s.lat, s.lon));
+  const now = nowWall();
+  const labels = line.map((s, k) => {
+    const show = MAJOR.test(s.name) || s.id === data.station?.id;
+    if (!show) return "";
+    const [x, y] = pts[k];
+    const up = k % 2 === 0;
+    const name = s.name.replace(" (Westf) Hbf", "").replace(" Hbf", "").replace(" Bf", "").replace(" a. d. Lippe", "");
+    return `<text x="${x}" y="${y + (up ? -12 : 20)}" text-anchor="middle" class="${s.id === data.station?.id ? "lbl me" : "lbl"}">${esc(name)}</text>`;
+  }).join("");
+  const trains = (data.map?.trains ?? []).map((t) => {
+    const pos = trainFrac(t, fracOf, now);
+    if (!pos) return "";
+    const [lat, lon] = fracToLatLon(line, pos.f);
+    let [x, y] = P(lat, lon);
+    y += t.dir === "ms" ? -9 : 9;
+    const lv = t.kind === "fv" ? "fv" : delayLvl(t);
+    const tag = t.kind === "fv" ? esc(t.train.split(" ")[0]) : t.delay ? `+${t.delay}` : "";
+    const arrow = t.dir === "ms" ? "M-3,-3 L2,0 L-3,3" : "M3,-3 L-2,0 L3,3";
+    return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})" class="tr ${lv}${t.mine ? " mine" : ""}">
+      ${t.mine ? `<circle r="12" class="halo"/>` : ""}
+      ${t.kind === "fv" ? `<rect x="-9" y="-5" width="18" height="10" rx="3"/>` : `<circle r="${big ? 8 : 7}"/><path d="${arrow}" class="arr"/>`}
+      ${tag ? `<text y="${t.dir === "ms" ? -11 : 17}" text-anchor="middle" class="tag">${tag}</text>` : ""}
+    </g>`;
+  }).join("");
+  const me = line.findIndex((s) => s.id === data.station?.id);
+  return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Live-Karte der Strecke">
+    <polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="rail"/>
+    ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : 3.2}" class="${k === me ? "st me" : "st"}"/>`).join("")}
+    ${labels}${trains}
+    <text x="${W - 4}" y="${H - 4}" text-anchor="end" class="lbl n">Norden →</text>
+  </svg>`;
+}
+function mapCard() {
+  if (!(data.stations ?? []).some((s) => s.lat != null)) return "";
+  const n = (data.map?.trains ?? []).length;
+  return `<button class="card mapcard" data-sheet="line">
+    <div class="map-head"><span class="eyebrow">Live-Karte</span><span class="legend"><i class="lg good"></i>pünktlich <i class="lg warn"></i>verspätet <i class="lg fv"></i>ICE/IC</span></div>
+    <div id="mapbox">${mapSvg(360, 138)}</div>
+    ${n ? "" : `<div class="note" style="margin:0 0 4px">Gerade keine Züge auf der Strecke.</div>`}
+  </button>`;
+}
+
+// ---------------------------------------------------------------- Historie
+function histRow(h) {
+  const res = h.outcome === "cancelled" ? `<span class="bad">fiel aus</span>`
+    : h.outcome === "partial" ? `<span class="bad">nur bis ${esc(h.endsAt)}</span>`
+    : h.delay >= 3 ? `<span class="warn">gefahren · +${h.delay}</span>` : `<span class="good">pünktlich</span>`;
+  let pred = "";
+  if (h.predicted != null) {
+    const hit = (h.predicted >= 0.6) === (h.outcome === "ran");
+    pred = `<span class="hp ${hit ? "hit" : "miss"}" title="Prognose 30 min vorher">${pct(h.predicted)} % ${hit ? "✓" : "✗"}</span>`;
+  }
+  return `<div class="hrow"><span class="t num">${h.outcome === "cancelled" ? `<s>${h.time}</s>` : h.time}</span><span class="hres">${res}</span>${pred}</div>`;
+}
+function historyCard() {
+  const h = data.history ?? [];
+  if (!h.length) return "";
+  return `<section class="card list">
+    <h2 style="display:flex;justify-content:space-between">Heute bisher ${h.length > 4 ? `<button class="more" data-sheet="history" style="text-transform:none;letter-spacing:0">Alle ${h.length} ›</button>` : ""}</h2>
+    ${h.slice(0, 4).map(histRow).join("")}
+  </section>`;
+}
+function historySheet() {
+  const h = data.history ?? [];
+  const judged = h.filter((x) => x.predicted != null);
+  const hits = judged.filter((x) => (x.predicted >= 0.6) === (x.outcome === "ran")).length;
+  openSheet(`Heute in ${data.station.name}`, `
+    <div class="kv">
+      <div>Fahrten heute</div><div class="num">${h.length}</div>
+      <div>davon gefahren</div><div class="num">${h.filter((x) => x.outcome === "ran").length}</div>
+      <div>ausgefallen / nicht bis zum Ziel</div><div class="num">${h.filter((x) => x.outcome !== "ran").length}</div>
+      ${judged.length ? `<div>Prognose lag richtig</div><div class="num">${hits} von ${judged.length}</div>` : ""}
+    </div>
+    <div class="sec"><h4>Alle Fahrten</h4>${h.map(histRow).join("")}</div>
+    <p class="note">Prozent = Schätzung der App 30 min vor Abfahrt. ✓ wenn sie richtig lag (ab 60 % = „fährt“).</p>`);
+}
+
 // ---------------------------------------------------------------- Dashboard
 function renderControls() {
   const stations = data?.stations ?? [];
@@ -66,7 +195,8 @@ function render(offline = false) {
   const [vClass, vText] = verdict(next);
   const top = next.reasons.filter((r) => r.level !== "info");
   const b = data.basis;
-  const delayed = (data.traffic ?? []).filter((t) => t.cancelled || t.delay >= 5).sort((x, y) => y.delay - x.delay);
+  const delayed = (data.traffic ?? []).filter((t) => t.cancelled || t.partial || t.delay >= 5)
+    .sort((x, y) => (y.cancelled + y.partial) - (x.cancelled + x.partial) || y.delay - x.delay);
   const w = data.weather;
   const acc = data.accuracy;
   const sure = acc?.groups?.find((g) => g.label === "über 85 %");
@@ -97,6 +227,8 @@ function render(offline = false) {
       </div>
     </section>
 
+    ${mapCard()}
+
     <div class="tiles">
       <button class="tile" data-sheet="today">
         <span class="k">Heute</span>
@@ -106,7 +238,7 @@ function render(offline = false) {
       <button class="tile" data-sheet="line">
         <span class="k">Strecke</span>
         <span class="v ${delayed.length ? "warn" : "good"}">${delayed.length ? esc(delayed[0].train) : "frei"}</span>
-        <span class="s">${delayed.length ? (delayed[0].cancelled ? "fällt aus" : `+${delayed[0].delay} min`) + (delayed.length > 1 ? ` · ${delayed.length - 1} weitere` : "") : "alle Züge pünktlich"}</span>
+        <span class="s">${delayed.length ? (delayed[0].cancelled ? "fällt aus" : delayed[0].partial ? "endet vorzeitig" : `+${delayed[0].delay} min`) + (delayed.length > 1 ? ` · ${delayed.length - 1} weitere` : "") : "alle Züge pünktlich"}</span>
       </button>
       <button class="tile" data-sheet="weather">
         <span class="k">Wetter</span>
@@ -128,7 +260,8 @@ function render(offline = false) {
           <span class="info">${esc(short(d))}</span>
           <span class="pill num ${lvl(d.pRun)}">${pct(d.pRun)}%</span>
         </button>`).join("")}
-    </section>`;
+    </section>
+    ${historyCard()}`;
   $("footer").textContent = `Stand ${data.now.slice(11)} Uhr · Daten: EFA (VRR), Open-Meteo`;
 }
 
@@ -198,11 +331,12 @@ async function todaySheet() {
 }
 
 function lineSheet() {
-  const t = (data.traffic ?? []).slice().sort((a, b) => (b.cancelled - a.cancelled) || b.delay - a.delay);
+  const t = (data.traffic ?? []).slice().sort((a, b) => (b.cancelled + b.partial) - (a.cancelled + a.partial) || b.delay - a.delay);
   openSheet("Strecke Dortmund – Münster", `
-    <p class="note" style="margin-top:0">Alle Züge, die gerade auf der teils eingleisigen Strecke unterwegs sind. Verspätete Züge können deine Bahn an Kreuzungen aufhalten.</p>
+    <div id="bigmap">${mapSvg(400, 150, true)}</div>
+    <p class="note">Alle Züge, die gerade auf der teils eingleisigen Strecke unterwegs sind. Verspätete Züge können deine Bahn an Kreuzungen aufhalten.</p>
     ${t.length ? `<table>${t.map((x) => `<tr><td><b>${esc(x.train)}</b><br><span class="muted" style="font-size:12px">${x.dir === "ms" ? "→ Münster" : "→ Dortmund"} · ${esc(x.at)}</span></td>
-      <td class="r num ${x.cancelled ? "bad" : x.delay >= 5 ? "warn" : "good"}" style="font-weight:700">${x.cancelled ? "fällt aus" : x.delay ? `+${x.delay} min` : "pünktlich"}</td></tr>`).join("")}</table>`
+      <td class="r num ${x.cancelled || x.partial ? "bad" : x.delay >= 5 ? "warn" : "good"}" style="font-weight:700">${x.cancelled ? "fällt aus" : x.partial ? "endet vorzeitig" : x.delay ? `+${x.delay} min` : "pünktlich"}</td></tr>`).join("")}</table>`
       : `<p class="note">Gerade keine Züge erfasst.</p>`}`);
 }
 
@@ -238,6 +372,7 @@ async function load() {
   try {
     const res = await fetch(`/api/status?station=${encodeURIComponent(station)}&dir=${dir}`);
     data = await res.json();
+    clockOffset = Date.now() - (wallMs(data.now) + 30000);
     if (data.station?.id && !station) station = data.station.id;
     render(res.headers.get("x-from-cache") === "1");
   } catch {
@@ -266,13 +401,20 @@ $("content").addEventListener("click", (e) => {
   const dep = e.target.closest("[data-dep]");
   if (dep) return depSheet(data.departures[+dep.dataset.dep]);
   const s = e.target.closest("[data-sheet]")?.dataset.sheet;
-  ({ today: todaySheet, line: lineSheet, weather: weatherSheet, accuracy: accuracySheet })[s]?.();
+  ({ today: todaySheet, line: lineSheet, weather: weatherSheet, accuracy: accuracySheet, history: historySheet })[s]?.();
 });
 $("overlay").addEventListener("click", (e) => e.target.closest("[data-close]") && closeSheet());
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeSheet());
 $("refresh").addEventListener("click", load);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && load());
 setInterval(() => document.visibilityState === "visible" && !$("overlay").classList.contains("open") && load(), 60_000);
+
+// Züge auf der Karte alle 5 s weiterbewegen (Position aus den Fahrzeiten, ohne neuen Abruf)
+setInterval(() => {
+  if (!data || document.visibilityState !== "visible") return;
+  const box = $("mapbox"); if (box) box.innerHTML = mapSvg(360, 138);
+  const big = $("bigmap"); if (big) big.innerHTML = mapSvg(400, 150, true);
+}, 5000);
 
 renderControls();
 load();

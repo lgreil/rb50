@@ -126,7 +126,7 @@ export function dmPath(stationId, lineIds = [], { arr = false, longDistance = fa
   const q = new URLSearchParams({
     outputFormat: "rapidJSON", language: "de", mode: "direct", type_dm: "stop", name_dm: stationId,
     useRealtime: "1", limit: lineIds.length ? "30" : longDistance ? "16" : "60", itdDateTimeDepArr: arr ? "arr" : "dep",
-    includeCompleteStopSeq: "1", useAllStops: "1", depType: "stopEvents",
+    includeCompleteStopSeq: "1", useAllStops: "1", depType: "stopEvents", coordOutputFormat: "WGS84[dd.ddddd]",
   });
   for (const l of lineIds) q.append("line", l);
   if (longDistance) { q.set("includedMeans", "checkbox"); for (const m of [0, 14, 15, 16]) q.set(`inclMOT_${m}`, "1"); }
@@ -158,6 +158,7 @@ export function parseEvent(e) {
     ae: iso2wall(src.arrivalTimeEstimated), de: iso2wall(src.departureTimeEstimated),
     c: isCancelled(src) ? 1 : 0,
     pl: loc.properties?.platformName ?? loc.properties?.platform ?? null,
+    ll: (loc.parent?.type === "stop" && loc.parent.coord) || loc.coord || null,   // [lat, lon], nur für die Karte
   });
   const stops = [
     ...(e.previousLocations ?? []).map((l) => toStop(l)),
@@ -218,7 +219,15 @@ export async function collect(db, fetchJson, stationId = POLL_STATION, now = ber
     const t0 = parseLocal(sDep(full.stops[0])), tN = parseLocal(sDep(full.stops.at(-1)));
     writes.push(setMeta(db, "line", JSON.stringify(full.stops.map((s) => ({
       id: s.id, name: s.n, frac: Math.round((minutes(t0, parseLocal(sDep(s))) / minutes(t0, tN)) * 1000) / 1000,
+      ...(s.ll ? { lat: s.ll[0], lon: s.ll[1] } : {}),
     })))));
+  }
+  // Koordinaten nachtragen, falls die gespeicherte Linie noch keine hat
+  const ll = new Map(parsed.flatMap((o) => o.stops).filter((x) => x.ll).map((x) => [x.id, x.ll]));
+  const stored = JSON.parse((await getMeta(db, "line")) ?? "[]");
+  if (!full && stored.some((x) => x.lat == null && ll.has(x.id))) {
+    writes.push(setMeta(db, "line", JSON.stringify(stored.map((x) =>
+      x.lat == null && ll.has(x.id) ? { ...x, lat: ll.get(x.id)[0], lon: ll.get(x.id)[1] } : x))));
   }
   await db.batch(writes);
   if (stationId === POLL_STATION) {
@@ -235,7 +244,8 @@ export async function collect(db, fetchJson, stationId = POLL_STATION, now = ber
 
 /** Beobachtungen speichern (nur geänderte Fahrten werden neu geschrieben). */
 async function storeTrips(db, parsed, now, writes) {
-  for (const obs of parsed) {
+  for (const o of parsed) {
+    const obs = { ...o, stops: o.stops.map(({ ll, ...x }) => x) };
     const old = rowToTrip(await db.prepare("SELECT * FROM trips WHERE key = ?").bind(obs.key).first());
     if (old?.final) continue;
     // Eine Abfahrtstafel weiter hinten kennt nicht alle früheren Halte: Bekanntes behalten
@@ -686,9 +696,10 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
   ).bind(fmt(addMin(now, -70)), fmt(addMin(now, 20))).all();
   for (const r of running) {
     const stops = JSON.parse(r.stops);
-    const cancelled = stops.some((x) => x.c);
+    const cancelled = stops.every((x) => x.c);
+    const partial = !cancelled && stops.some((x) => x.c);
     const next = stops.find((x) => addMin(parseLocal(sDep(x)), late(x)) >= now) ?? stops.at(-1);
-    traffic.push({ train: `RB50 ${r.train}`, dir: r.dir, delay: late(next), cancelled, at: next.n });
+    traffic.push({ train: `RB50 ${r.train}`, dir: r.dir, delay: late(next), cancelled, partial, at: next.n });
   }
   const { results: ld } = await db.prepare("SELECT * FROM longdist WHERE d0 BETWEEN ? AND ? ORDER BY d0")
     .bind(fmt(addMin(now, -35)), fmt(addMin(now, 15))).all();
@@ -724,7 +735,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     const nextStop = k >= 0 ? t.stops[k] : null;
     const remaining = Math.max(0, minutes(now, eta)) / Math.max(1, minutes(gone, eta));
     onboard.push({
-      train: `RB50 · ${t.train}`, depTime: hhmm(t.stops[i].d), destination: DIRS[dir].dest,
+      key: t.key, train: `RB50 · ${t.train}`, depTime: hhmm(t.stops[i].d), destination: DIRS[dir].dest,
       endsAt: end, endsKnownAt: hhmm(partialKnownAt(t, i)),
       eta: fmt(eta).slice(11), etaDelay: late(last), arrPlanned: hhmm(last.a ?? last.d),
       position: !nextStop ? `in ${last.n}` : prev && prev.id !== nextStop.id && minutes(now, addMin(parseLocal(sDep(nextStop)), late(nextStop))) > 1
@@ -734,6 +745,59 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
       timeline: t.stops.map((x, n) => ({ station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c,
         mine: n === i, past: addMin(parseLocal(sDep(x)), late(x)) < now })),
     });
+  }
+
+  // Historie: heutige, schon abgefahrene Fahrten an dieser Station (mit der vorherigen Prognose)
+  const history = [];
+  const today0 = fmt(now).slice(0, 10);
+  const { results: todays } = await db.prepare(
+    "SELECT * FROM trips WHERE dir = ? AND first_dep BETWEEN ? AND ? ORDER BY first_dep"
+  ).bind(dir, `${today0} 00:00`, fmt(now)).all();
+  for (const t of todays.map(rowToTrip)) {
+    const i = t.stops.findIndex((x) => x.id === st.id);
+    if (i < 0 || !t.stops[i].d || !t.stops[i].d.startsWith(today0)) continue;
+    const s = t.stops[i];
+    if (addMin(parseLocal(s.d), s.c ? 0 : late(s)) >= now) continue;
+    const pred = await db.prepare(
+      "SELECT p_shown FROM predictions WHERE trip = ? AND station = ? ORDER BY ABS(lead - 30) LIMIT 1"
+    ).bind(t.key, st.id).first();
+    const outcome = stopOutcome(t, i);
+    const lastIdx = outcome === "partial" ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : t.stops.length - 1;
+    history.push({
+      time: hhmm(s.d), train: t.train, delay: s.c ? null : late(s), outcome,
+      endsAt: outcome === "partial" ? endsEarly(t, i) : null,
+      arrDelay: outcome === "ran" ? late(t.stops[lastIdx]) : null,
+      predicted: pred?.p_shown ?? null,
+    });
+  }
+  history.reverse();
+
+  // Karte: alle Züge auf der Strecke mit ihren Zeiten je Halt (die App rechnet die Position live aus)
+  const mapTrains = [];
+  const { results: live } = await db.prepare(
+    "SELECT key, dir, train, stops, cancelled FROM trips WHERE first_dep <= ? AND last_arr >= ?"
+  ).bind(fmt(addMin(now, 15)), fmt(addMin(now, -10))).all();
+  const nextKey = upcoming[0]?.[0]?.key;
+  const onboardKeys = new Set(onboard.map((o) => o.key));
+  for (const r of live) {
+    const stops = JSON.parse(r.stops);
+    if (r.cancelled || stops.every((x) => x.c)) continue;
+    mapTrains.push({
+      kind: "rb", train: r.train, dir: r.dir, mine: r.key === nextKey || onboardKeys.has(r.key),
+      delay: Math.max(...stops.map((x) => (x.c ? 0 : late(x)))), partial: stops.some((x) => x.c),
+      pts: stops.filter((x) => !x.c).map((x) => ({ id: x.id, t: fmt(addMin(parseLocal(x.a ?? x.d), late(x))),
+        ...(x.a && x.d ? { t2: fmt(addMin(parseLocal(x.d), late(x))) } : {}) })),
+    });
+  }
+  const { results: fvLive } = await db.prepare(
+    "SELECT * FROM longdist WHERE d0 <= ? AND a1 >= ? AND cancelled = 0"
+  ).bind(fmt(addMin(now, 10)), fmt(addMin(now, -10))).all();
+  const lineFirst = line[0]?.id, lineLast = line.at(-1)?.id;
+  for (const f of fvLive) {
+    const d0 = f.d0e ?? f.d0, a1 = f.a1e ?? f.a1;
+    const [from, to] = f.dir === "ms" ? [lineFirst, lineLast] : [lineLast, lineFirst];
+    mapTrains.push({ kind: "fv", train: f.train, dir: f.dir, delay: Math.max(delayOf(f.a1, f.a1e) ?? 0, delayOf(f.d0, f.d0e) ?? 0, 0),
+      pts: [{ id: from, t: d0 }, { id: to, t: a1 }] });
   }
 
   const { results: [last14] } = await db.prepare(
@@ -746,7 +810,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8) {
     stations: line.length ? line : [st],
     dirs: Object.entries(DIRS).map(([id, d]) => ({ id, label: d.label })),
     departures,
-    traffic, onboard,
+    traffic, onboard, history, map: { trains: mapTrains },
     accuracy: { n: calib.n, brier: calib.brier, groups: calib.groups, fails30: calib.fails30, warned30: calib.warned30 },
     basis: {
       nHist: hist.length, rLine: m.rLine, pUp: m.pUp, pIn: m.pIn, pConf: m.pConf, pushRatio: m.pushRatio,
