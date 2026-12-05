@@ -7,6 +7,7 @@ const DIRS = [{ id: "ms", label: "→ Münster" }, { id: "do", label: "→ Dortm
 const qp = new URLSearchParams(location.search);
 let dir = qp.get("dir") || localStorage.getItem("dir") || "ms";
 let station = qp.get("station") || localStorage.getItem("station") || "";
+let lateLimit = Number(qp.get("late") || localStorage.getItem("late")) || 30;   // so viel Verspätung am Ziel ist noch ok
 let data = null;
 let loading = false;
 
@@ -28,6 +29,7 @@ function untilText(d) {
 function verdict(d) {
   if (d.state === "cancelled") return ["v-bad", "Fällt aus"];
   if (d.state === "partial") return ["v-bad", `Fährt nur bis ${d.endsAt}`];
+  if (d.pRun >= 0.85 && d.pOnTime < 0.6) return ["v-warn", `Fährt, aber Ankunft eher nach +${d.limit} min`];
   if (d.pRun >= 0.85) return ["v-good", `Fährt sehr wahrscheinlich bis ${d.destination}`];
   if (d.pRun >= 0.6) return ["v-warn", "Wackelig – Plan B bereithalten"];
   return ["v-bad", "Fällt eher aus – Alternative suchen"];
@@ -37,11 +39,19 @@ const short = (d) => d.state === "cancelled" ? "Fällt aus" : d.state === "parti
 const BARS = { hoch: 3, mittel: 2, gering: 1 };
 const bars = (c) => `<span class="bars">${[1, 2, 3].map((k) => `<i class="${k <= BARS[c] ? "on" : ""}"></i>`).join("")}</span>`;
 
-function ring(p, dest) {
+function ring(p) {
   const r = 41, c = 2 * Math.PI * r;
-  return `<div class="ring"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--track)" stroke-width="9"/>
-    <circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--${lvl(p)})" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * p} ${c}"/></svg>
-    <div><b class="num">${pct(p)}%</b><small>bis ${esc(dest)}</small></div></div>`;
+  return `<div class="ring"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--track)" stroke-width="10"/>
+    <circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--${lvl(p)})" stroke-width="10" stroke-linecap="round" stroke-dasharray="${c * p} ${c}"/></svg>
+    <div><b class="num">${pct(p)}%</b></div></div>`;
+}
+/** Zwei Ringe: fährt bis zum Ziel / kommt mit höchstens +X min an */
+function rings(d) {
+  const arr = d.pOnTime == null ? "" : d.delayNow > 0 ? `an ~${esc(d.arrExpected)}` : `an ${esc(d.arrPlanned)}`;
+  return `<div class="rings">
+    <div class="rg">${ring(d.pRun)}<span><b>Fährt</b><small>bis ${esc(d.destination)}</small></span></div>
+    ${d.pOnTime == null ? "" : `<div class="rg">${ring(d.pOnTime)}<span><b>Pünktlich</b><small>max. +${d.limit} min · ${arr}</small></span></div>`}
+  </div>`;
 }
 
 // ---------------------------------------------------------------- Live-Karte
@@ -142,13 +152,18 @@ function mapCard() {
 function histRow(h) {
   const res = h.outcome === "cancelled" ? `<span class="bad">fiel aus</span>`
     : h.outcome === "partial" ? `<span class="bad">nur bis ${esc(h.endsAt)}</span>`
-    : h.delay >= 3 ? `<span class="warn">gefahren · +${h.delay}</span>` : `<span class="good">pünktlich</span>`;
+    : h.arrDelay > data.lateLimit ? `<span class="bad">an +${h.arrDelay}</span>`
+    : h.delay >= 3 || h.arrDelay >= 3 ? `<span class="warn">gefahren · an +${Math.max(h.arrDelay ?? 0, 0)}</span>` : `<span class="good">pünktlich</span>`;
   let pred = "";
   if (h.predicted != null) {
     const hit = (h.predicted >= 0.6) === (h.outcome === "ran");
     pred = `<span class="hp ${hit ? "hit" : "miss"}" title="Prognose 30 min vorher">${pct(h.predicted)} % ${hit ? "✓" : "✗"}</span>`;
   }
-  return `<div class="hrow"><span class="t num">${h.outcome === "cancelled" ? `<s>${h.time}</s>` : h.time}</span><span class="hres">${res}</span>${pred}</div>`;
+  if (h.predictedOnTime != null) {
+    const hit = (h.predictedOnTime >= 0.6) === h.onTime;
+    pred += ` <span class="hp ${hit ? "hit" : "miss"}" title="Pünktlich-Prognose 30 min vorher">⏱ ${pct(h.predictedOnTime)} % ${hit ? "✓" : "✗"}</span>`;
+  }
+  return `<div class="hrow"><span class="t num">${h.outcome === "cancelled" ? `<s>${h.time}</s>` : h.time}</span><span class="hres">${res}</span><span>${pred}</span></div>`;
 }
 function historyCard() {
   const h = data.history ?? [];
@@ -170,7 +185,7 @@ function historySheet() {
       ${judged.length ? `<div>Prognose lag richtig</div><div class="num">${hits} von ${judged.length}</div>` : ""}
     </div>
     <div class="sec"><h4>Alle Fahrten</h4>${h.map(histRow).join("")}</div>
-    <p class="note">Prozent = Schätzung der App 30 min vor Abfahrt. ✓ wenn sie richtig lag (ab 60 % = „fährt“).</p>`);
+    <p class="note">Prozent = Schätzung der App 30 min vor Abfahrt. ✓ wenn sie richtig lag (ab 60 % = „fährt“). ⏱ = Pünktlich-Prognose (Ankunft max. +30 min).</p>`);
 }
 
 // ---------------------------------------------------------------- Dashboard
@@ -208,7 +223,7 @@ function render(offline = false) {
       <div class="ob-main">${o.endsAt
         ? `<b class="bad">Endet in ${esc(o.endsAt)}</b> – nicht bis ${esc(o.destination)}${o.endsKnownAt ? ` <span class="muted">(gemeldet ${esc(o.endsKnownAt)})</span>` : ""}`
         : `Fährt bis ${esc(o.destination)} · an <b class="num">${esc(o.eta)}</b>${o.etaDelay ? ` <span class="bad">+${o.etaDelay}</span>` : ""}`}</div>
-      <div class="ob-sub">${esc(o.position)}${o.endsAt ? ` · an ${esc(o.eta)}` : ` · ${pct(o.pReach)} % kommt durch`}</div>
+      <div class="ob-sub">${esc(o.position)}${o.endsAt ? ` · an ${esc(o.eta)}` : ` · ${pct(o.pReach)} % kommt durch · ${pct(o.pOnTime)} % max. +${o.limit}`}</div>
     </button>`).join("")}
     <section class="card hero">
       <div class="hero-row">
@@ -217,8 +232,8 @@ function render(offline = false) {
           <div class="bigtime num">${timeHtml(next)}</div>
           <div class="sub">Gleis ${esc(next.platform ?? "?")}${next.expectedDelay > 0 && next.state !== "cancelled" ? ` · <span class="bad">+${next.expectedDelay} min</span>` : ""}</div>
         </div>
-        ${ring(next.pRun, next.destination)}
       </div>
+      ${rings(next)}
       <div class="verdict ${vClass}">${esc(vText)}</div>
       ${top[0] ? `<div class="why"><span class="dot ${top[0].level}"></span><span>${esc(top[0].text)}</span></div>` : ""}
       <div class="hero-foot">
@@ -258,7 +273,7 @@ function render(offline = false) {
         <button class="row" data-dep="${k + 1}">
           <span class="t num">${d.state === "cancelled" ? `<s>${d.time}</s>` : realTime(d)}<small>${d.expectedDelay > 0 && d.state !== "cancelled" ? `<span class="bad">+${d.expectedDelay}</span>` : `Gl. ${esc(d.platform ?? "?")}`}</small></span>
           <span class="info">${esc(short(d))}</span>
-          <span class="pill num ${lvl(d.pRun)}">${pct(d.pRun)}%</span>
+          <span class="pills"><span class="pill num ${lvl(d.pRun)}">${pct(d.pRun)}%</span>${d.pOnTime != null ? `<small class="num ${lvl(d.pOnTime)}">pünktl. ${pct(d.pOnTime)}%</small>` : ""}</span>
         </button>`).join("")}
     </section>
     ${historyCard()}`;
@@ -281,12 +296,18 @@ function depSheet(d) {
         <div class="bigtime num" style="font-size:36px">${timeHtml(d)}</div>
         <div class="sub">${esc(d.train)} · Gleis ${esc(d.platform ?? "?")}</div>
       </div>
-      ${ring(d.pRun, d.destination)}
     </div>
+    ${rings(d)}
     <div class="verdict ${vClass}">${esc(vText)}</div>
     <div class="sec"><h4>Wie sicher?</h4>
       <div class="conf">${bars(d.confidence)} <span><b>${esc(d.confidence)}</b> – vermutlich zwischen ${pct(d.range[0])} und ${pct(d.range[1])} %. Grundlage: ${esc(d.confidenceNote)}.</span></div>
     </div>
+    ${d.pOnTime != null ? `<div class="sec"><h4>Pünktlich am Ziel?</h4>
+      <p class="note" style="margin:0 0 8px">${pct(d.pOnTime)} % – fährt bis ${esc(d.destination)} <b>und</b> kommt dort mit höchstens +${d.limit} min an
+      (planmäßig ${esc(d.arrPlanned)}${d.delayNow > 0 ? `, jetzt erwartet ${esc(d.arrExpected)}` : ""}).
+      Grundlage: ${d.nArr >= 20 ? `${d.nArr} erfasste Ankünfte` : "noch kaum eigene Ankünfte, vor allem Annahmen"} und die Live-Verspätung.</p>
+      <div class="chips" data-late>${(data.lateLimits ?? [30]).map((x) => `<button data-late="${x}" aria-pressed="${x === d.limit}">+${x}</button>`).join("")}</div>
+      <p class="note" style="margin-top:6px">So viel Verspätung ist für dich noch ok (z. B. bis zur Vorlesung).</p></div>` : ""}
     ${d.reasons.length ? `<div class="sec"><h4>Warum</h4>${d.reasons.map((r) => `<div class="why"><span class="dot ${r.level}"></span><span>${esc(r.text)}</span></div>`).join("")}</div>` : ""}
     ${d.infos?.length ? `<div class="sec"><h4>Meldungen</h4>${d.infos.map((t) => `<div class="why"><span class="dot bad"></span><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
     <div class="sec"><h4>Zuglauf</h4><ul class="stops">${d.timeline.map((s) => `
@@ -361,7 +382,11 @@ function accuracySheet() {
     ${a?.n >= 20 ? `<table>${a.groups.filter((g) => g.n).map((g) => `<tr><td>Prognose ${g.label}</td>
       <td class="r num">sagte Ø ${pct(g.avg)} % · gefahren <b style="color:var(--text)">${Math.round((100 * g.ran) / g.n)} %</b> (${g.n})</td></tr>`).join("")}</table>
       ${a.fails30 ? `<p class="note">Von ${a.fails30} Ausfällen/Teilausfällen waren ${a.warned30} schon 30 min vorher unter 60 % markiert.</p>` : ""}`
-      : `<p class="note">Bisher ${a?.n ?? 0} geprüfte Prognosen – die Auswertung erscheint ab 20.</p>`}`);
+      : `<p class="note">Bisher ${a?.n ?? 0} geprüfte Prognosen – die Auswertung erscheint ab 20.</p>`}
+    <div class="sec"><h4>Pünktlich am Ziel (max. +30 min)</h4>${a?.onTime?.n >= 10
+      ? `<div class="kv"><div>Prognose lag richtig</div><div class="num">${a.onTime.hit} von ${a.onTime.n} (${pct(a.onTime.hit / a.onTime.n)} %)</div>
+         <div>Zu spät / nicht angekommen</div><div class="num">${a.onTime.late}, davon vorher gewarnt ${a.onTime.warned}</div></div>`
+      : `<p class="note">Bisher ${a?.onTime?.n ?? 0} geprüfte Pünktlich-Prognosen – Auswertung ab 10.</p>`}</div>`);
 }
 
 // ---------------------------------------------------------------- Laden & Ereignisse
@@ -370,7 +395,7 @@ async function load() {
   loading = true;
   $("refresh").classList.add("spin");
   try {
-    const res = await fetch(`/api/status?station=${encodeURIComponent(station)}&dir=${dir}`);
+    const res = await fetch(`/api/status?station=${encodeURIComponent(station)}&dir=${dir}&late=${lateLimit}`);
     data = await res.json();
     clockOffset = Date.now() - (wallMs(data.now) + 30000);
     if (data.station?.id && !station) station = data.station.id;
@@ -403,7 +428,11 @@ $("content").addEventListener("click", (e) => {
   const s = e.target.closest("[data-sheet]")?.dataset.sheet;
   ({ today: todaySheet, line: lineSheet, weather: weatherSheet, accuracy: accuracySheet, history: historySheet })[s]?.();
 });
-$("overlay").addEventListener("click", (e) => e.target.closest("[data-close]") && closeSheet());
+$("overlay").addEventListener("click", (e) => {
+  const late = e.target.closest("button[data-late]")?.dataset.late;
+  if (late) { lateLimit = +late; localStorage.setItem("late", late); closeSheet(); return reset(); }
+  if (e.target.closest("[data-close]")) closeSheet();
+});
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeSheet());
 $("refresh").addEventListener("click", load);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && load());
