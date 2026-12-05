@@ -292,7 +292,7 @@ async function storeTrips(db, parsed, now, writes) {
 async function followRunning(db, fetchJson, now, lineIds) {
   const { results } = await db.prepare(
     "SELECT key, stops FROM trips WHERE final = 0 AND first_dep <= ? AND last_arr >= ?"
-  ).bind(fmt(now), fmt(addMin(now, -15))).all();
+  ).bind(fmt(now), fmt(addMin(now, -180))).all();   // auch stark verspätete Züge bis zur Ankunft (k < 0 = angekommen)
   const targets = new Map();
   for (const r of results) {
     const stops = JSON.parse(r.stops);
@@ -449,6 +449,10 @@ export function endsEarly(trip, i) {
 }
 /** Verspätung bei Ankunft am Ziel (letzter Halt der Fahrt). */
 const arrLate = (trip) => late(trip.stops.at(-1));
+const arrAt = (trip) => { const e = trip.stops.at(-1); return addMin(parseLocal(e.a ?? e.d), late(e)); };
+/** Gemessene Ankunftsverspätung – nur wenn die Fahrt kurz vor Ankunft noch beobachtet wurde, sonst null. */
+const arrObserved = (trip, seenAt) =>
+  seenAt && seenAt >= fmt(addMin(arrAt(trip), -OBSERVED_WINDOW)) ? arrLate(trip) : null;
 const upstreamCancel = (trip, i) => trip.stops.slice(0, i).find((s) => s.c) ?? null;
 
 /** Gegenzug, der am Startbahnhof kurz vor Abfahrt ankommt (meist dasselbe Fahrzeug). */
@@ -482,6 +486,8 @@ async function finalize(db, now) {
   const writes = [];
   for (const r of results) {
     const trip = rowToTrip(r);
+    // verspätete Fahrt noch unterwegs: erst nach der tatsächlichen Ankunft abschließen (max. 3 h)
+    if (arrAt(trip) > addMin(now, -10) && r.last_arr >= fmt(addMin(now, -180))) continue;
     const inb = await inbound(db, trip);
     const line = await lineStations(db);
     const wmap = JSON.parse((await getMeta(db, "weather")) ?? "{}");
@@ -499,17 +505,19 @@ async function finalize(db, now) {
       ).bind(trip.key, s.id, trip.dir, s.d, stopOutcome(trip, i), myAt, late(s),
         before(upstreamCancel(trip, i)?.cAt), inb?.endCancelled ? before(inb.endCAt) : 0, conf.get(i)?.delay ?? 0,
         weatherCategory(weatherAt(wmap, s.d))?.key ?? (weatherAt(wmap, s.d) ? "ok" : null),
-        partialKnownAt(trip, i), stopOutcome(trip, i) === "ran" ? arrLate(trip) : null));
+        partialKnownAt(trip, i), stopOutcome(trip, i) === "ran" ? arrObserved(trip, r.seen_at) : null));
     });
     writes.push(db.prepare("UPDATE trips SET final = 1 WHERE key = ?").bind(trip.key));
   }
   // Ankunftsverspätung für ältere Ergebnisse nachtragen, solange die Rohdaten noch da sind
   const { results: miss } = await db.prepare(
-    `SELECT DISTINCT o.trip, t.stops FROM outcomes o JOIN trips t ON t.key = o.trip
-     WHERE o.arr_delay IS NULL AND o.outcome = 'ran' LIMIT 40`).all();
+    `SELECT DISTINCT o.trip, t.stops, t.seen_at FROM outcomes o JOIN trips t ON t.key = o.trip
+     WHERE o.station = ? AND o.dir IN ('ms', 'do') AND o.dep >= ? AND o.arr_delay IS NULL AND o.outcome = 'ran' LIMIT 40`)
+    .bind(POLL_STATION, fmt(addMin(now, -3 * 1440))).all();
   for (const r of miss) {
-    writes.push(db.prepare("UPDATE outcomes SET arr_delay = ? WHERE trip = ? AND outcome = 'ran' AND arr_delay IS NULL")
-      .bind(arrLate({ stops: JSON.parse(r.stops) }), r.trip));
+    const a = arrObserved({ stops: JSON.parse(r.stops) }, r.seen_at);
+    if (a != null) writes.push(db.prepare("UPDATE outcomes SET arr_delay = ? WHERE trip = ? AND outcome = 'ran' AND arr_delay IS NULL")
+      .bind(a, r.trip));
   }
   // alte Rohdaten aufräumen (Ergebnisse bleiben)
   writes.push(db.prepare("DELETE FROM trips WHERE final = 1 AND last_arr < ?").bind(fmt(addMin(now, -3 * 1440))));
@@ -589,10 +597,11 @@ function lateFromHistory(m, slotKey, T, todayLate, wcat) {
   let wxOr = 1;
   if (wcat) {
     const ok = m.arr.filter((h) => h.wx === "ok"), bad = m.arr.filter((h) => h.wx === wcat.key);
-    const pOk = (ok.filter((h) => h.a > T).length + line * WEATHER_PRIOR_N) / (ok.length + WEATHER_PRIOR_N);
+    const wSum = (l) => l.reduce((a, h) => a + h.w, 0), wLate = (l) => wSum(l.filter((h) => h.a > T));
+    const pOk = (wLate(ok) + line * WEATHER_PRIOR_N) / (wSum(ok) + WEATHER_PRIOR_N);
     const wor = WEATHER.find((w) => w.key === wcat.key)?.or ?? 1;
     const prior = (odds(pOk) * wor) / (1 + odds(pOk) * wor);
-    wxOr = odds((bad.filter((h) => h.a > T).length + prior * WEATHER_PRIOR_N) / (bad.length + WEATHER_PRIOR_N)) / odds(pOk);
+    wxOr = odds((wLate(bad) + prior * WEATHER_PRIOR_N) / (wSum(bad) + WEATHER_PRIOR_N)) / odds(pOk);
   }
   const clampP = (x) => Math.min(Math.max(x, 0.002), 0.998);
   const o = (odds(clampP(rSlot)) * odds(clampP(rToday))) / odds(clampP(line)) * wxOr;
@@ -859,13 +868,15 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
     ).bind(t.key, st.id).first();
     const outcome = stopOutcome(t, i);
     const lastIdx = outcome === "partial" ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : t.stops.length - 1;
+    const arrived = outcome !== "ran" || arrAt(t) < now;   // Pünktlichkeit erst nach Ankunft bewerten
     history.push({
       time: hhmm(s.d), train: t.train, delay: s.c ? null : late(s), outcome,
       endsAt: outcome === "partial" ? endsEarly(t, i) : null,
       arrDelay: outcome === "ran" ? late(t.stops[lastIdx]) : null,
       predicted: pred?.p_shown ?? null,
-      onTime: outcome === "ran" ? late(t.stops[lastIdx]) <= T : false,
-      predictedOnTime: T === LATE_LIMIT ? (pred?.p_ontime ?? null) : null,   // protokolliert wird für 30 min
+      arrived,
+      onTime: !arrived ? null : outcome === "ran" ? late(t.stops[lastIdx]) <= T : false,
+      predictedOnTime: arrived && T === LATE_LIMIT ? (pred?.p_ontime ?? null) : null,   // protokolliert wird für 30 min
     });
   }
   history.reverse();

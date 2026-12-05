@@ -152,8 +152,10 @@ function mapCard() {
 function histRow(h) {
   const res = h.outcome === "cancelled" ? `<span class="bad">fiel aus</span>`
     : h.outcome === "partial" ? `<span class="bad">nur bis ${esc(h.endsAt)}</span>`
+    : !h.arrived ? `<span class="${h.delay >= 3 ? "warn" : "muted"}">unterwegs${h.delay >= 3 ? ` · ab +${h.delay}` : ""}</span>`
     : h.arrDelay > data.lateLimit ? `<span class="bad">an +${h.arrDelay}</span>`
-    : h.delay >= 3 || h.arrDelay >= 3 ? `<span class="warn">gefahren · an +${Math.max(h.arrDelay ?? 0, 0)}</span>` : `<span class="good">pünktlich</span>`;
+    : h.arrDelay >= 3 ? `<span class="warn">gefahren · an +${h.arrDelay}</span>`
+    : h.delay >= 3 ? `<span class="good">ab +${h.delay}, an pünktlich</span>` : `<span class="good">pünktlich</span>`;
   let pred = "";
   if (h.predicted != null) {
     const hit = (h.predicted >= 0.6) === (h.outcome === "ran");
@@ -223,7 +225,7 @@ function render(offline = false) {
       <div class="ob-main">${o.endsAt
         ? `<b class="bad">Endet in ${esc(o.endsAt)}</b> – nicht bis ${esc(o.destination)}${o.endsKnownAt ? ` <span class="muted">(gemeldet ${esc(o.endsKnownAt)})</span>` : ""}`
         : `Fährt bis ${esc(o.destination)} · an <b class="num">${esc(o.eta)}</b>${o.etaDelay ? ` <span class="bad">+${o.etaDelay}</span>` : ""}`}</div>
-      <div class="ob-sub">${esc(o.position)}${o.endsAt ? ` · an ${esc(o.eta)}` : ` · ${pct(o.pReach)} % kommt durch · ${pct(o.pOnTime)} % max. +${o.limit}`}</div>
+      <div class="ob-sub">${esc(o.position)}${o.endsAt ? ` · an ${esc(o.eta)}` : ` · ${pct(o.pReach)} % kommt durch${o.pOnTime != null ? ` · ${pct(o.pOnTime)} % max. +${o.limit}` : ""}`}</div>
     </button>`).join("")}
     <section class="card hero">
       <div class="hero-row">
