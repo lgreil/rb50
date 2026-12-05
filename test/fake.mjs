@@ -84,7 +84,9 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
       train: String(89900 + start.getUTCHours() * 2 + (dir === "ms" ? 0 : 1)),
       clt: type === "lateEnd" ? addMin(start, (dir === "ms" ? 20 : RUN - 20) + 4)
         : addMin(start, -[5, 20, 90, 300][Math.floor(r("l") * 4)]),
-      late: Math.max(r("d") < 0.25 ? Math.floor(r("m") * 15) : 0, iceLate),
+      late: Math.max(r("d") < 0.25 ? Math.floor(r("m") * 15) : r("d") > 0.97 ? 25 + Math.floor(r("m") * 30) : 0, iceLate),
+      // Verspätung wächst unterwegs (Kreuzungen, Signalstörung): meist kaum, manchmal deutlich
+      grow: r("g") < 0.12 ? 5 + Math.floor(r("h") * 25) : Math.floor(r("h") * 3),
       stops: order.map((s, i) => ({ ...s, i, time: addMin(start, dir === "ms" ? s.off : RUN - s.off),
         cancelled: type === "full" || (type === "end" && i >= n - 3) || (type === "start" && i < 3)
           || (type === "lateEnd" && i >= n - 2) })),
@@ -100,9 +102,17 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
     }
     return out;
   }
+  // Verspätung an Halt i; für noch nicht erreichte Halte wird die aktuelle Verspätung fortgeschrieben
+  const accLate = (t, i) => t.late + Math.round((t.grow * i) / (t.stops.length - 1));
+  const lateAt = (t, s, now) => {
+    let cur = t.late;
+    for (const x of t.stops) if (addMin(x.time, accLate(t, x.i)) <= now) cur = accLate(t, x.i);
+    return addMin(s.time, accLate(t, s.i)) <= now ? accLate(t, s.i) : cur;
+  };
   const loc = (s, t, known, self = false) => {
     const c = known && s.cancelled;
-    const est = t.late && !c ? isoUtc(addMin(s.time, t.late)) : undefined;
+    const d = lateAt(t, s, clock());
+    const est = d && !c ? isoUtc(addMin(s.time, d)) : undefined;
     const first = s.i === 0, last = s.i === t.stops.length - 1;
     const o = {
       id: `${s.id}:91:2`, name: s.name, type: "platform",
@@ -155,7 +165,7 @@ export function fakeApi(clock, { lineIds = ["ddb:90E50: :R:j26", "ddb:90E50: :H:
       const s = t.stops[k];
       const arrMode = q.get("itdDateTimeDepArr") === "arr";
       if (arrMode ? k === 0 : k === t.stops.length - 1) continue;      // Ankunfts- bzw. Abfahrtstafel
-      const shown = addMin(s.time, t.late);
+      const shown = addMin(s.time, lateAt(t, s, now));
       if (shown < now || s.time - now > 10 * 3600e3) continue;
       const known = t.type && t.clt <= now;
       const lineId = t.dir === "ms" ? lineIds[0] : lineIds[1];

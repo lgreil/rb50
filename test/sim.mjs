@@ -15,11 +15,14 @@ for (const dir of ["ms", "do"]) {
   console.log(`\n${s.station.name} ${dir}  Stand ${s.now}  Basis ${b.nHist}  heute ${b.cToday}/${b.nToday}  rLine ${(b.rLine * 100).toFixed(0)}%  pUp ${(b.pUp * 100).toFixed(0)}%  pIn ${(b.pIn * 100).toFixed(0)}%  pConf ${(b.pConf * 100).toFixed(0)}%  push ${b.pushRatio.toFixed(2)}  Wetter ${JSON.stringify(s.weather)}`);
   for (const d of s.departures) {
     const truth = [...api.trips.values()].find((t) => t.train === d.train.split("· ")[1] && t.stops.some((x) => fmt(x.time) === d.planned));
-    console.log(`  ${d.time} ${d.train.padEnd(14)} ${String(Math.round(d.pRun * 100)).padStart(3)}% [${Math.round(d.range[0]*100)}–${Math.round(d.range[1]*100)} ${d.confidence}]  ${d.state.padEnd(9)} [wahr: ${truth?.type ?? "fährt"}]  ${d.reasons.map((r) => r.text).join(" | ")}`);
+    console.log(`  ${d.time} ${d.train.padEnd(14)} ${String(Math.round(d.pRun * 100)).padStart(3)}% [${Math.round(d.range[0]*100)}–${Math.round(d.range[1]*100)} ${d.confidence}]  pünktl ${String(Math.round(d.pOnTime * 100)).padStart(3)}% (jetzt +${d.delayNow}, an ${d.arrExpected})  ${d.state.padEnd(9)} [wahr: ${truth?.type ?? "fährt"} +${truth ? truth.late + truth.grow : "?"}]  ${d.reasons.map((r) => r.text).join(" | ")}`);
   }
 }
 const acc = (await status(db, POLL_STATION, "ms", clock())).accuracy;
 console.log("\nAbgleich:", acc.n, "Prognosen, Brier", acc.brier?.toFixed(3), "| Ausfälle 30 min vorher gewarnt:", acc.warned30, "von", acc.fails30);
+console.log("Pünktlich-Prognose (30 min vorher):", JSON.stringify(acc.onTime));
+const arrD = (await db.prepare("SELECT COUNT(*) n, SUM(arr_delay > 30) late, ROUND(AVG(arr_delay - delay), 1) g FROM outcomes WHERE station = ? AND arr_delay IS NOT NULL").bind(POLL_STATION).all()).results[0];
+console.log("Ankünfte Werne-Fahrten:", JSON.stringify(arrD));
 for (const g of acc.groups) console.log(`  Prognose ${g.label.padEnd(11)} Ø ${g.avg ? Math.round(g.avg * 100) : "-"}%  -> tatsächlich gefahren ${g.n ? Math.round(100 * g.ran / g.n) : "-"}%  (n=${g.n})`);
 console.log("\nStationen:", (await status(db, POLL_STATION, "ms", clock())).stations.map((x) => x.name).join(", "));
 const st = await slotStats(db, POLL_STATION, "ms");

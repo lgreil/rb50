@@ -34,7 +34,8 @@ export default {
       const line = await lineStations(env.DB);
       const id = line.some((s) => s.id === station) ? station : POLL_STATION;
       const error = await refresh(env, id, now);
-      return json({ ...(await status(env.DB, id, dir, now)), error });
+      const late = Number(url.searchParams.get("late")) || undefined;
+      return json({ ...(await status(env.DB, id, dir, now, 8, late)), error });
     }
     if (url.pathname === "/api/stats") return json(await slotStats(env.DB, station, dir));
     return env.ASSETS.fetch(req);

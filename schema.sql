@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS outcomes (
   conflict_delay INTEGER,         -- Verspätung des störenden Zuges auf derselben Strecke (0 = keiner)
   weather TEXT,                   -- Wetter zur Abfahrt: ok | storm | snow | frost | heat | rain
   partial_known_at TEXT,          -- seit wann bekannt ist, dass die Fahrt vorzeitig endet
+  arr_delay INTEGER,              -- Verspätung bei Ankunft am Ziel (nur wenn bis zum Ziel gefahren)
   PRIMARY KEY (trip, station)
 );
 CREATE INDEX IF NOT EXISTS idx_outcomes ON outcomes(station, dir, dep);
@@ -54,6 +55,7 @@ CREATE TABLE IF NOT EXISTS predictions (
   lead INTEGER NOT NULL,          -- Minuten vor geplanter Abfahrt
   p_raw REAL NOT NULL,            -- Modell vor Kalibrierung
   p_shown REAL NOT NULL,          -- angezeigte Wahrscheinlichkeit
+  p_ontime REAL,                  -- Wahrscheinlichkeit, mit höchstens 30 min Verspätung am Ziel zu sein
   at TEXT NOT NULL,
   PRIMARY KEY (trip, station, lead)
 );
