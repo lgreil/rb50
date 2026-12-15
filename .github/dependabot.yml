@@ -1,0 +1,17 @@
+# Dependabot: prüft wöchentlich die npm-Abhängigkeiten (wrangler) und die GitHub Actions
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      wrangler:
+        patterns: ["wrangler"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

@@ -1,0 +1,20 @@
+{
+  "name": "rb50",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RB50 Dortmund – Münster: Ausfall- und Pünktlichkeitsprognose (PWA + Cloudflare Worker)",
+  "type": "module",
+  "scripts": {
+    "dev": "node test/dev-server.mjs",
+    "dev:live": "node test/dev-server.mjs --live",
+    "sim": "node test/sim.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
+  }
+}

@@ -1,4 +1,5 @@
 import { berlinNow, collect, slotStats, status, lineStations, POLL_STATION, fmt, addMin } from "./core.js";
+import { handleMcp, CORS } from "./mcp.js";
 
 // Öffentliche EFA-Auskunft (VRR, deutschlandweite DELFI-Daten) und Open-Meteo. Kein Schlüssel nötig.
 const EFA = "https://efa.vrr.de/standard";
@@ -14,8 +15,23 @@ function jsonFetcher(env) {
 }
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  status, headers: { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
+
+// Selbstbeschreibung der öffentlichen, nur lesenden API (auch für KI-Assistenten)
+const API_INDEX = {
+  name: "RB50 Dortmund – Münster",
+  description: "Live-Lage und Prognosen der RB50: fährt die Bahn, fährt sie bis zum Ziel, kommt sie pünktlich genug an.",
+  mcp: { url: "/mcp", transport: "streamable-http", tools: ["list_stations", "get_departures", "get_line_status", "get_history"] },
+  endpoints: {
+    "GET /api/status": {
+      params: { station: "Stations-ID (Standard Werne a. d. Lippe, siehe stations[] in der Antwort)", dir: "ms = nach Münster, do = nach Dortmund",
+        late: "erlaubte Ankunftsverspätung in min: 10, 15, 20, 30, 45, 60 (Standard 30)" },
+      returns: "departures[] (pRun, pOnTime, range, confidence, reasons, timeline), onboard[], history[], traffic[], map, weather, accuracy, basis",
+    },
+    "GET /api/stats": { params: { station: "Stations-ID", dir: "ms | do" }, returns: "Ausfallquote und mittlere Verspätung je Abfahrtszeit" },
+  },
+};
 
 async function refresh(env, stationId, now) {
   const seen = (await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(`seen:${stationId}`).first())?.value;
@@ -30,12 +46,25 @@ export default {
     const station = url.searchParams.get("station") || POLL_STATION;
     const dir = url.searchParams.get("dir") ?? "ms";
 
+    const statusFor = async (id, d, late) => {
+      const error = await refresh(env, id, now);
+      return { ...(await status(env.DB, id, d, now, 8, Number(late) || undefined)), error };
+    };
+    if (url.pathname === "/mcp") {
+      return handleMcp(req, {
+        stations: () => lineStations(env.DB),
+        status: async (id, d, late) => {
+          const line = await lineStations(env.DB);
+          return statusFor(line.some((s) => s.id === id) ? id : POLL_STATION, d, late);
+        },
+      });
+    }
+    if (url.pathname.startsWith("/api") && req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === "/api" || url.pathname === "/api/") return json(API_INDEX);
     if (url.pathname === "/api/status") {
       const line = await lineStations(env.DB);
       const id = line.some((s) => s.id === station) ? station : POLL_STATION;
-      const error = await refresh(env, id, now);
-      const late = Number(url.searchParams.get("late")) || undefined;
-      return json({ ...(await status(env.DB, id, dir, now, 8, late)), error });
+      return json(await statusFor(id, dir, url.searchParams.get("late")));
     }
     if (url.pathname === "/api/stats") return json(await slotStats(env.DB, station, dir));
     return env.ASSETS.fetch(req);

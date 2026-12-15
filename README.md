@@ -30,11 +30,35 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 | **Backend** | Cloudflare Worker + D1. Ein Cron-Job sammelt alle 5 Minuten (Werne, Fernzüge in Münster und für fahrende Bahnen jeweils der nächste Halt bis zum Ziel), beim Öffnen der App wird nachgeladen. |
 | **Modell** | Ausfallquote je Station, Abfahrtszeit und Tagestyp (Feiertage wie Sonntag) mit zeitlich gewichteter Historie, der heutigen Lage und den Live-Signalen. Wie stark Signale und Wetter wirken, wird aus der eigenen Historie gelernt; bis genug Daten da sind, gelten konservative Annahmen. Pünktlichkeit am Ziel = fährt durch × Ankunftsverspätung unter der Grenze; weit vor Abfahrt aus der Statistik, kurz davor aus der Live-Verspätung plus typischem Zuwachs. Prognosen 60/30/10 min vor Abfahrt werden protokolliert und zur Kalibrierung genutzt. |
 
+## API und MCP
+
+Alle Daten der App sind öffentlich und nur lesend abrufbar, ohne Schlüssel.
+
+**MCP** (Streamable HTTP, z. B. für Claude): `https://rb50.ailabortae.workers.dev/mcp`
+
+| Werkzeug | Liefert |
+|---|---|
+| `list_stations` | Halte der RB50 mit ID und Koordinaten |
+| `get_departures` | nächste Abfahrten mit `p_runs`, `p_on_time`, Sicherheit und Gründen; Bahnen unterwegs; Wetter |
+| `get_line_status` | alle Züge auf der Strecke (RB50 + ICE/IC), Ausfälle heute und in 14 Tagen |
+| `get_history` | heutige Fahrten mit Ergebnis und Prognose, Treffsicherheit |
+
+Haltestellen gehen als Name (`"Werne"`, `"Lünen"`) oder ID, Richtung als `ms` (nach Münster) oder `do` (nach Dortmund).
+
+```bash
+claude mcp add --transport http rb50 https://rb50.ailabortae.workers.dev/mcp   # Claude Code
+```
+
+In claude.ai oder der Desktop-App: *Einstellungen → Konnektoren → Eigenen Konnektor hinzufügen* mit derselben URL.
+
+**REST**: `GET /api` beschreibt die Endpunkte, `GET /api/status?station=…&dir=ms|do&late=30` liefert alles, was die App anzeigt (CORS offen).
+
 ## Deployment
 
 Voraussetzung: kostenloses Cloudflare-Konto.
 
 ```bash
+npm install
 npx wrangler login
 npx wrangler d1 create rb50          # database_id in wrangler.toml eintragen
 npx wrangler d1 execute rb50 --remote --file schema.sql
@@ -45,11 +69,14 @@ Danach die Worker-URL auf dem Handy öffnen und zum Home-Bildschirm hinzufügen.
 
 ## Entwicklung
 
+Abhängigkeiten (nur `wrangler`) hält Dependabot aktuell; jeder Push und Pull Request wird per GitHub Actions geprüft.
+
 ```bash
 node test/dev-server.mjs --live   # App lokal mit echten Daten auf :8787
 node test/dev-server.mjs          # mit simulierten Daten (4 Wochen Historie)
 node test/sim.mjs                 # Simulation inkl. Ausfälle, Teilausfälle, Wetter
 node test/live-check.mjs          # aktuelle Auswertung für Werne im Terminal
+node test/mcp-check.mjs           # MCP-Endpunkt und API prüfen (läuft auch in GitHub Actions)
 ```
 
 Modellparameter stehen oben in [`src/core.js`](src/core.js).
