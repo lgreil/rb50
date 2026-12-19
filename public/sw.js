@@ -1,6 +1,6 @@
 // App-Hülle offline verfügbar halten; Live-Daten immer zuerst aus dem Netz,
 // bei fehlender Verbindung der zuletzt gespeicherte Stand.
-const CACHE = "rb50-v12";
+const CACHE = "rb50-v13";
 const SHELL = ["/", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

@@ -76,6 +76,7 @@ node test/dev-server.mjs --live   # App lokal mit echten Daten auf :8787
 node test/dev-server.mjs          # mit simulierten Daten (4 Wochen Historie)
 node test/sim.mjs                 # Simulation inkl. Ausfälle, Teilausfälle, Wetter
 node test/live-check.mjs          # aktuelle Auswertung für Werne im Terminal
+node test/onboard-check.mjs       # Weiterverfolgung einer Fahrt, die erst unterwegs vorzeitig endet
 node test/mcp-check.mjs           # MCP-Endpunkt und API prüfen (läuft auch in GitHub Actions)
 ```
 
