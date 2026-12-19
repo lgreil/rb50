@@ -38,11 +38,27 @@
   /* Kopf */
   .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .badge { background: var(--accent); color: #fff; font-weight: 800; border-radius: 7px; padding: 2px 7px; font-size: 13px; }
-  .station { position: relative; flex: 1; min-width: 0; }
-  .station select { appearance: none; -webkit-appearance: none; width: 100%; border: 0; background: transparent; color: var(--text);
-    font: inherit; font-size: 17px; font-weight: 750; padding: 4px 22px 4px 0; text-overflow: ellipsis; }
-  .station::after { content: ""; position: absolute; right: 4px; top: 50%; width: 7px; height: 7px; margin-top: -6px;
+  .title { flex: 1; font-size: 17px; font-weight: 750; }
+  /* Strecke: Ab / Nach untereinander, verbunden wie auf einem Ticket, rechts der Tausch-Knopf */
+  .route { display: grid; grid-template-columns: 18px minmax(0, 1fr) 44px; align-items: center; column-gap: 10px;
+    background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 6px 10px 6px 14px; margin-bottom: 12px; }
+  .rdots { display: flex; flex-direction: column; align-items: center; align-self: stretch; padding: 15px 0; }
+  .rdots i { flex: none; width: 10px; height: 10px; border-radius: 99px; box-sizing: border-box; }
+  .rdots .a { border: 2.5px solid var(--accent); }
+  .rdots .b { background: var(--accent); }
+  .rdots .ln { flex: 1; width: 0; border-left: 2px dotted color-mix(in srgb, var(--accent) 55%, transparent); margin: 3px 0; }
+  .fields { min-width: 0; }
+  .pick { position: relative; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 9px 0; }
+  .pick + .pick { border-top: 1px solid var(--track); }
+  .pick small { flex: none; width: 34px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .pick select { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text);
+    font: inherit; font-size: 17px; font-weight: 750; letter-spacing: -.01em; padding: 0 18px 0 0; text-overflow: ellipsis; cursor: pointer; }
+  .pick::after { content: ""; position: absolute; right: 4px; top: 50%; width: 6px; height: 6px; margin-top: -5px;
     border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+  .swap { width: 40px; height: 40px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent);
+    display: grid; place-items: center; justify-self: end; transition: background .15s; }
+  .swap:active { background: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+  .swap svg { width: 20px; height: 20px; transition: transform .3s; } .swap.turn svg { transform: rotate(180deg); }
   .icon { width: 36px; height: 36px; border-radius: 99px; background: var(--card); display: grid; place-items: center; box-shadow: var(--shadow); flex: none; }
   .icon svg { width: 18px; height: 18px; }
   .spin svg { animation: spin .9s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
@@ -182,12 +198,21 @@
 <main>
   <div class="top">
     <span class="badge">RB50</span>
-    <label class="station"><select id="station" aria-label="Einstiegsstation"><option>Werne a. d. Lippe</option></select></label>
+    <span class="title">Fährt sie?</span>
     <button class="icon" id="refresh" aria-label="Aktualisieren">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
     </button>
   </div>
-  <div class="seg" id="dirs" role="group" aria-label="Richtung"></div>
+  <div class="route">
+    <div class="rdots" aria-hidden="true"><i class="a"></i><i class="ln"></i><i class="b"></i></div>
+    <div class="fields">
+      <label class="pick"><small>Ab</small><select id="station" aria-label="Abfahrt"><option>Werne a. d. Lippe</option></select></label>
+      <label class="pick"><small>Nach</small><select id="dest" aria-label="Ziel"><option>Münster Hbf</option></select></label>
+    </div>
+    <button class="swap" id="swap" aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V5l-4 4"/><path d="M16 4v15l4-4"/></svg>
+    </button>
+  </div>
   <div id="banner"></div>
   <div id="content"><div class="card skeleton">Lade Abfahrten …</div></div>
   <footer id="footer"></footer>

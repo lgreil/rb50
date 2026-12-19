@@ -1,12 +1,11 @@
 // RB50 – Dashboard: oben das Wichtigste, Details per Antippen im Bottom Sheet.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const DIRS = [{ id: "ms", label: "→ Münster" }, { id: "do", label: "→ Dortmund" }];
-
-// Link-Parameter (?dir=do&station=…) haben Vorrang, z. B. für ein Lesezeichen „Rückweg“
+// Link-Parameter (?station=…&to=…, alt: ?dir=do) haben Vorrang, z. B. für ein Lesezeichen „Rückweg“
 const qp = new URLSearchParams(location.search);
-let dir = qp.get("dir") || localStorage.getItem("dir") || "ms";
+let dir = qp.get("dir") || localStorage.getItem("dir") || "ms";   // nur ohne Ziel: Richtung zum Endhalt
 let station = qp.get("station") || localStorage.getItem("station") || "";
+let dest = qp.get("to") || (qp.get("dir") ? "" : localStorage.getItem("to")) || "";
 let lateLimit = Number(qp.get("late") || localStorage.getItem("late")) || 30;   // so viel Verspätung am Ziel ist noch ok
 let data = null;
 let loading = false;
@@ -14,6 +13,7 @@ let loading = false;
 // ---------------------------------------------------------------- Helfer
 const lvl = (p) => (p >= 0.85 ? "good" : p >= 0.6 ? "warn" : "bad");
 const pct = (p) => Math.round(p * 100);
+const shortName = (n) => String(n ?? "").replace(" (Westf)", "").replace(" a. d. Lippe", "").replace(/ Bf$/, "");
 const toMin = (s) => Date.parse(s.replace(" ", "T") + ":00Z") / 60000;
 function addTime(hhmm, min) {
   const [h, m] = hhmm.split(":").map(Number);
@@ -49,7 +49,7 @@ function ring(p) {
 function rings(d) {
   const arr = d.pOnTime == null ? "" : d.delayNow > 0 ? `an ~${esc(d.arrExpected)}` : `an ${esc(d.arrPlanned)}`;
   return `<div class="rings">
-    <div class="rg">${ring(d.pRun)}<span><b>Fährt</b><small>bis ${esc(d.destination)}</small></span></div>
+    <div class="rg">${ring(d.pRun)}<span><b>Fährt</b><small>bis ${esc(shortName(d.destination))}</small></span></div>
     ${d.pOnTime == null ? "" : `<div class="rg">${ring(d.pOnTime)}<span><b>Pünktlich</b><small>max. +${d.limit} min · ${arr}</small></span></div>`}
   </div>`;
 }
@@ -108,12 +108,12 @@ function mapSvg(W, H, big = false) {
   const pts = line.map((s) => P(s.lat, s.lon));
   const now = nowWall();
   const labels = line.map((s, k) => {
-    const show = MAJOR.test(s.name) || s.id === data.station?.id;
+    const show = MAJOR.test(s.name) || s.id === data.station?.id || s.id === data.to?.id;
     if (!show) return "";
     const [x, y] = pts[k];
     const up = k % 2 === 0;
     const name = s.name.replace(" (Westf) Hbf", "").replace(" Hbf", "").replace(" Bf", "").replace(" a. d. Lippe", "");
-    return `<text x="${x}" y="${y + (up ? -12 : 20)}" text-anchor="middle" class="${s.id === data.station?.id ? "lbl me" : "lbl"}">${esc(name)}</text>`;
+    return `<text x="${x}" y="${y + (up ? -12 : 20)}" text-anchor="middle" class="${s.id === data.station?.id || s.id === data.to?.id ? "lbl me" : "lbl"}">${esc(name)}</text>`;
   }).join("");
   const trains = (data.map?.trains ?? []).map((t) => {
     const pos = trainFrac(t, fracOf, now);
@@ -130,10 +130,10 @@ function mapSvg(W, H, big = false) {
       ${tag ? `<text y="${t.dir === "ms" ? -11 : 17}" text-anchor="middle" class="tag">${tag}</text>` : ""}
     </g>`;
   }).join("");
-  const me = line.findIndex((s) => s.id === data.station?.id);
+  const me = line.findIndex((s) => s.id === data.station?.id), goal = line.findIndex((s) => s.id === data.to?.id);
   return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Live-Karte der Strecke">
     <polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="rail"/>
-    ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : 3.2}" class="${k === me ? "st me" : "st"}"/>`).join("")}
+    ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : k === goal ? 4.5 : 3.2}" class="${k === me || k === goal ? "st me" : "st"}"/>`).join("")}
     ${labels}${trains}
     <text x="${W - 4}" y="${H - 4}" text-anchor="end" class="lbl n">Norden →</text>
   </svg>`;
@@ -193,9 +193,15 @@ function historySheet() {
 // ---------------------------------------------------------------- Dashboard
 function renderControls() {
   const stations = data?.stations ?? [];
-  if (stations.length) $("station").innerHTML = stations.map((s) =>
-    `<option value="${esc(s.id)}"${s.id === data.station?.id ? " selected" : ""}>${esc(s.name)}</option>`).join("");
-  $("dirs").innerHTML = DIRS.map((d) => `<button data-dir="${d.id}" aria-pressed="${d.id === dir}">${d.label}</button>`).join("");
+  const opts = (sel) => stations.map((s) => `<option value="${esc(s.id)}"${s.id === sel ? " selected" : ""}>${esc(s.name.replace(" (Westf)", ""))}</option>`).join("");
+  if (stations.length) { $("station").innerHTML = opts(station); $("dest").innerHTML = opts(dest); }
+}
+/** Neue Strecke merken und laden. Gleiche Station auf beiden Seiten -> automatisch tauschen. */
+function setRoute(from, to) {
+  if (!from || !to) return;
+  station = from; dest = to;
+  localStorage.setItem("station", from); localStorage.setItem("to", to); localStorage.removeItem("dir");
+  renderControls(); reset();
 }
 
 function render(offline = false) {
@@ -313,7 +319,7 @@ function depSheet(d) {
     ${d.reasons.length ? `<div class="sec"><h4>Warum</h4>${d.reasons.map((r) => `<div class="why"><span class="dot ${r.level}"></span><span>${esc(r.text)}</span></div>`).join("")}</div>` : ""}
     ${d.infos?.length ? `<div class="sec"><h4>Meldungen</h4>${d.infos.map((t) => `<div class="why"><span class="dot bad"></span><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
     <div class="sec"><h4>Zuglauf</h4><ul class="stops">${d.timeline.map((s) => `
-      <li class="${[s.past && "past", s.mine && "mine", s.cancelled && "x"].filter(Boolean).join(" ")}">
+      <li class="${[s.past && "past", (s.mine || s.dest) && "mine", s.cancelled && "x"].filter(Boolean).join(" ")}">
         <span class="num">${s.time ?? ""}</span><span>${esc(s.station)}</span>
         <span>${s.cancelled ? "fällt aus" : s.delay ? `<span class="bad">+${s.delay}</span>` : ""}</span></li>`).join("")}</ul></div>`);
 }
@@ -328,7 +334,7 @@ function onboardSheet(o) {
         : `<div class="why"><span class="dot"></span><span>Bis zur Ankunft wird die Bahn weiter beobachtet. Späte Teilausfälle meldet die App hier sofort.</span></div>`}</div>
     ${o.infos?.length ? `<div class="sec"><h4>Meldungen</h4>${o.infos.map((t) => `<div class="why"><span class="dot bad"></span><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
     <div class="sec"><h4>Zuglauf</h4><ul class="stops">${o.timeline.map((s) => `
-      <li class="${[s.past && "past", s.mine && "mine", s.cancelled && "x"].filter(Boolean).join(" ")}">
+      <li class="${[s.past && "past", (s.mine || s.dest) && "mine", s.cancelled && "x"].filter(Boolean).join(" ")}">
         <span class="num">${s.time ?? ""}</span><span>${esc(s.station)}</span>
         <span>${s.cancelled ? "fällt aus" : s.delay ? `<span class="bad">+${s.delay}</span>` : ""}</span></li>`).join("")}</ul></div>`);
 }
@@ -343,7 +349,7 @@ async function todaySheet() {
     </div>
     ${b.nHist < 50 ? `<p class="note">Noch wenig Historie – die Prozentzahlen stützen sich vor allem auf Live-Meldungen und eine Annahme von ca. 10 % Ausfällen.</p>` : ""}
     <div class="sec"><h4>Ausfälle je Abfahrtszeit</h4><div id="slots" class="note">Lade …</div></div>`);
-  const rows = await fetch(`/api/stats?station=${encodeURIComponent(data.station.id)}&dir=${dir}`).then((r) => r.json()).catch(() => null);
+  const rows = await fetch(`/api/stats?station=${encodeURIComponent(data.station.id)}&dir=${data.dir}`).then((r) => r.json()).catch(() => null);
   const el = $("slots");
   if (!el) return;
   el.outerHTML = rows?.length ? `<table>${rows.map((r) => {
@@ -397,10 +403,12 @@ async function load() {
   loading = true;
   $("refresh").classList.add("spin");
   try {
-    const res = await fetch(`/api/status?station=${encodeURIComponent(station)}&dir=${dir}&late=${lateLimit}`);
+    const res = await fetch(`/api/status?station=${encodeURIComponent(station)}&to=${encodeURIComponent(dest)}&dir=${dir}&late=${lateLimit}`);
     data = await res.json();
     clockOffset = Date.now() - (wallMs(data.now) + 30000);
-    if (data.station?.id && !station) station = data.station.id;
+    if (data.station?.id) station = data.station.id;
+    if (data.to?.id) dest = data.to.id;
+    if (data.dir) dir = data.dir;
     render(res.headers.get("x-from-cache") === "1");
   } catch {
     render(true);
@@ -416,12 +424,9 @@ function reset() {
   load();
 }
 
-$("dirs").addEventListener("click", (e) => {
-  const id = e.target.closest("button")?.dataset.dir;
-  if (!id || id === dir) return;
-  dir = id; localStorage.setItem("dir", id); renderControls(); reset();
-});
-$("station").addEventListener("change", (e) => { station = e.target.value; localStorage.setItem("station", station); reset(); });
+$("station").addEventListener("change", (e) => { const v = e.target.value; setRoute(v, v === dest ? station : dest); });
+$("dest").addEventListener("change", (e) => { const v = e.target.value; setRoute(v === station ? dest : station, v); });
+$("swap").addEventListener("click", () => { $("swap").classList.toggle("turn"); setRoute(dest, station); });
 $("content").addEventListener("click", (e) => {
   const ob = e.target.closest("[data-onboard]");
   if (ob) return onboardSheet(data.onboard[+ob.dataset.onboard]);

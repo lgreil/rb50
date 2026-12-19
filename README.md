@@ -11,7 +11,7 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 
 ## Funktionen
 
-- **Fahrwahrscheinlichkeit** je Abfahrt ab frei wählbarer Station (Standard: Werne a. d. Lippe), in beide Richtungen, mit Spanne und Einstufung der Sicherheit
+- **Fahrwahrscheinlichkeit** je Abfahrt für eine frei wählbare Strecke: Start und Ziel sind beliebige Halte (Standard: Werne a. d. Lippe → Münster), ein Knopf tauscht sie für den Rückweg. Mit Spanne und Einstufung der Sicherheit
 - **Pünktlich am Ziel**: zweite Prognose, ob die Bahn mit höchstens +30 min ankommt (Grenze einstellbar, z. B. für den Vorlesungsbeginn), aus Live-Verspätung und dem gelernten Verspätungszuwachs bis zum Ziel
 - **Teilausfälle**: „Fährt nur bis Lünen – nicht bis Münster“
 - **Begleitung bis zum Ziel**: Die abgefahrene Bahn bleibt sichtbar und wird bis zur Ankunft weiter beobachtet, damit auch erst unterwegs gemeldete Teilausfälle („endet in Davensberg“) sofort erscheinen
@@ -43,7 +43,7 @@ Alle Daten der App sind öffentlich und nur lesend abrufbar, ohne Schlüssel.
 | `get_line_status` | alle Züge auf der Strecke (RB50 + ICE/IC), Ausfälle heute und in 14 Tagen |
 | `get_history` | heutige Fahrten mit Ergebnis und Prognose, Treffsicherheit |
 
-Haltestellen gehen als Name (`"Werne"`, `"Lünen"`) oder ID, Richtung als `ms` (nach Münster) oder `do` (nach Dortmund).
+Haltestellen gehen als Name (`"Werne"`, `"Lünen"`) oder ID. Das Ziel (`destination`) ist ein beliebiger Halt und legt die Richtung fest; ohne Ziel gilt `direction` (`ms` nach Münster, `do` nach Dortmund) bis zum Endhalt.
 
 ```bash
 claude mcp add --transport http rb50 https://rb50.ailabortae.workers.dev/mcp   # Claude Code
@@ -51,7 +51,7 @@ claude mcp add --transport http rb50 https://rb50.ailabortae.workers.dev/mcp   #
 
 In claude.ai oder der Desktop-App: *Einstellungen → Konnektoren → Eigenen Konnektor hinzufügen* mit derselben URL.
 
-**REST**: `GET /api` beschreibt die Endpunkte, `GET /api/status?station=…&dir=ms|do&late=30` liefert alles, was die App anzeigt (CORS offen).
+**REST**: `GET /api` beschreibt die Endpunkte, `GET /api/status?station=…&to=…&late=30` (ohne `to`: `dir=ms|do` bis zum Endhalt) liefert alles, was die App anzeigt (CORS offen).
 
 ## Deployment
 

@@ -8,7 +8,8 @@ const INSTRUCTIONS = "Live-Lage und Prognosen für die Regionalbahn RB50 Dortmun
   + "und kommt mit höchstens late_limit Minuten Verspätung an. Zeiten sind Ortszeit Berlin. Standard-Station: Werne a. d. Lippe.";
 
 const stationProp = { type: "string", description: "Haltestelle als Name oder Teil davon (z. B. \"Werne\", \"Lünen\", \"Münster Hbf\") oder als ID. Standard: Werne a. d. Lippe." };
-const dirProp = { type: "string", enum: ["ms", "do"], description: "Richtung: \"ms\" = nach Münster, \"do\" = nach Dortmund. Standard: ms." };
+const dirProp = { type: "string", enum: ["ms", "do"], description: "Richtung: \"ms\" = nach Münster, \"do\" = nach Dortmund. Standard: ms. Wird ignoriert, wenn destination gesetzt ist." };
+const destProp = { type: "string", description: "Ziel-Haltestelle (Name oder ID), z. B. \"Werne\" für Münster -> Werne. Bestimmt die Richtung; p_runs und p_on_time beziehen sich dann auf diesen Halt. Standard: Endhalt der Richtung." };
 const ro = { readOnlyHint: true, openWorldHint: true };
 
 const TOOLS = [
@@ -29,6 +30,7 @@ const TOOLS = [
       type: "object",
       properties: {
         station: stationProp,
+        destination: destProp,
         direction: dirProp,
         late_limit: { type: "integer", enum: [10, 15, 20, 30, 45, 60], description: "So viele Minuten Verspätung am Ziel gelten noch als pünktlich. Standard: 30." },
         count: { type: "integer", minimum: 1, maximum: 8, description: "Anzahl der Abfahrten (1–8). Standard: 4." },
@@ -50,7 +52,7 @@ const TOOLS = [
     title: "Heutige Fahrten und Treffsicherheit",
     description: "Heute schon abgefahrene RB50 an einer Haltestelle mit Ergebnis (gefahren, ausgefallen, nur bis …), Ankunftsverspätung "
       + "und der Prognose 30 min vorher, dazu die Treffsicherheit der App über die letzten 60 Tage.",
-    inputSchema: { type: "object", properties: { station: stationProp, direction: dirProp }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { station: stationProp, destination: destProp, direction: dirProp }, additionalProperties: false },
     annotations: ro,
   },
 ];
@@ -95,8 +97,8 @@ async function callTool(name, args, ctx) {
     return { stations: stations.map((s) => ({ id: s.id, name: s.name, lat: s.lat ?? null, lon: s.lon ?? null })) };
   }
   if (!["get_departures", "get_line_status", "get_history"].includes(name)) throw new ToolError(`Unbekanntes Werkzeug: ${name}`);
-  const st = await ctx.status(station, dir, args.late_limit);
-  const head = { station: st.station.name, direction: dir === "ms" ? "nach Münster" : "nach Dortmund", now: st.now,
+  const st = await ctx.status(station, dir, args.late_limit, resolveStation(stations, args.destination));
+  const head = { station: st.station.name, destination: st.to?.name, direction: st.dir === "ms" ? "nach Münster" : "nach Dortmund", now: st.now,
     live_data_from: st.lastSeen, ...(st.error ? { warning: `Live-Daten gerade nicht abrufbar (${st.error}), letzter Stand.` } : {}) };
   if (name === "get_departures") {
     const n = Math.min(Math.max(Number(args.count) || 4, 1), 8);
@@ -174,7 +176,7 @@ const reply = (body, status = 200) => new Response(body == null ? null : JSON.st
   status, headers: { ...CORS, ...(body == null ? {} : { "content-type": "application/json" }), "cache-control": "no-store" },
 });
 
-/** ctx: { stations(): Promise<Station[]>, status(stationId, dir, lateLimit): Promise<Status> } */
+/** ctx: { stations(): Promise<Station[]>, status(stationId, dir, lateLimit, toId): Promise<Status> } */
 export async function handleMcp(req, ctx) {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method === "GET") return reply(rpcError(null, -32000, "Kein SSE-Stream: dieser Server antwortet nur auf POST."), 405);

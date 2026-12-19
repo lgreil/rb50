@@ -69,5 +69,30 @@ const status = await worker.fetch(new Request("http://x/api/status?dir=ms&late=3
 assert.equal(status.headers.get("access-control-allow-origin"), "*");
 assert.ok((await status.json()).departures.length);
 
+// Freie Strecke: Ziel bestimmt die Richtung, Ankunft und Teilausfall beziehen sich auf das Ziel
+const api2 = async (q) => (await worker.fetch(new Request(`http://x/api/status?${q}`), env)).json();
+const stIds = Object.fromEntries((await api2("")).stations.map((s) => [s.name, s.id]));
+const W = stIds["Werne a. d. Lippe"], MS = stIds["Münster (Westf) Hbf"], DO = stIds["Dortmund Hbf"], LUE = stIds["Lünen Hbf"];
+const msW = await api2(`station=${MS}&to=${W}&dir=ms`);
+assert.equal(msW.dir, "do"); assert.equal(msW.to.id, W); assert.equal(msW.toEnd, false);
+assert.ok(msW.departures.length, "Münster -> Werne hat Abfahrten");
+for (const x of msW.departures) {
+  assert.equal(x.destination, "Werne a. d. Lippe");
+  const tW = x.timeline.find((s) => s.dest);
+  assert.equal(tW?.station, "Werne a. d. Lippe");
+  assert.equal(x.arrPlanned, tW.time, "Ankunft = Zielhalt");
+}
+const wLue = await api2(`station=${W}&to=${LUE}`);
+assert.equal(wLue.dir, "do"); assert.ok(wLue.departures.every((x) => x.destination === "Lünen Hbf"));
+// Ziel = Endhalt: identisch mit dem alten Verhalten (nur Richtung)
+const a = await api2(`station=${W}&dir=ms`), b = await api2(`station=${W}&to=${MS}&dir=do`);
+assert.equal(b.dir, "ms"); assert.equal(b.toEnd, true);
+assert.deepEqual(a.departures.map((x) => [x.trip, x.pRun, x.pOnTime]), b.departures.map((x) => [x.trip, x.pRun, x.pOnTime]));
+// vom Endhalt ohne Ziel: Richtung wird umgedreht statt leerer Liste
+assert.equal((await api2(`station=${DO}&dir=do`)).dir, "ms");
+const mw = (await call("get_departures", { station: "Münster", destination: "Werne" })).structuredContent;
+assert.equal(mw.destination, "Werne a. d. Lippe"); assert.equal(mw.direction, "nach Dortmund");
+
+console.log(`Strecke ok: Münster -> Werne ${msW.departures[0].time} fährt ${Math.round(msW.departures[0].pRun * 100)} % · an ${msW.departures[0].arrPlanned}`);
 console.log(`MCP ok: ${tools.length} Werkzeuge · nächste Bahn Werne ${d.departures[0].planned} `
   + `fährt ${Math.round(d.departures[0].p_runs * 100)} % · pünktlich ${Math.round(d.departures[0].p_on_time * 100)} %`);

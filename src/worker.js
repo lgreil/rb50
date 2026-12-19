@@ -25,7 +25,8 @@ const API_INDEX = {
   mcp: { url: "/mcp", transport: "streamable-http", tools: ["list_stations", "get_departures", "get_line_status", "get_history"] },
   endpoints: {
     "GET /api/status": {
-      params: { station: "Stations-ID (Standard Werne a. d. Lippe, siehe stations[] in der Antwort)", dir: "ms = nach Münster, do = nach Dortmund",
+      params: { station: "Stations-ID (Standard Werne a. d. Lippe, siehe stations[] in der Antwort)",
+        to: "Ziel-Stations-ID, beliebiger Halt (bestimmt die Richtung; Standard: Endhalt der Richtung)", dir: "ms = nach Münster, do = nach Dortmund (nur ohne to)",
         late: "erlaubte Ankunftsverspätung in min: 10, 15, 20, 30, 45, 60 (Standard 30)" },
       returns: "departures[] (pRun, pOnTime, range, confidence, reasons, timeline), onboard[], history[], traffic[], map, weather, accuracy, basis",
     },
@@ -45,17 +46,18 @@ export default {
     const now = env.__now?.() ?? berlinNow();
     const station = url.searchParams.get("station") || POLL_STATION;
     const dir = url.searchParams.get("dir") ?? "ms";
+    const to = url.searchParams.get("to") || null;
 
-    const statusFor = async (id, d, late) => {
+    const statusFor = async (id, d, late, toId) => {
       const error = await refresh(env, id, now);
-      return { ...(await status(env.DB, id, d, now, 8, Number(late) || undefined)), error };
+      return { ...(await status(env.DB, id, d, now, 8, Number(late) || undefined, toId)), error };
     };
     if (url.pathname === "/mcp") {
       return handleMcp(req, {
         stations: () => lineStations(env.DB),
-        status: async (id, d, late) => {
+        status: async (id, d, late, toId) => {
           const line = await lineStations(env.DB);
-          return statusFor(line.some((s) => s.id === id) ? id : POLL_STATION, d, late);
+          return statusFor(line.some((s) => s.id === id) ? id : POLL_STATION, d, late, toId);
         },
       });
     }
@@ -64,7 +66,7 @@ export default {
     if (url.pathname === "/api/status") {
       const line = await lineStations(env.DB);
       const id = line.some((s) => s.id === station) ? station : POLL_STATION;
-      return json(await statusFor(id, dir, url.searchParams.get("late")));
+      return json(await statusFor(id, dir, url.searchParams.get("late"), to));
     }
     if (url.pathname === "/api/stats") return json(await slotStats(env.DB, station, dir));
     return env.ASSETS.fetch(req);

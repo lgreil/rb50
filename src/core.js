@@ -442,14 +442,14 @@ async function conflicts(db, trip, i, line) {
 const sDep = (s) => s.d ?? s.a;
 const late = (s) => Math.max(delayOf(s.d, s.de) ?? delayOf(s.a, s.ae) ?? 0, 0);
 
-/** Endet die Fahrt hinter Halt i vorzeitig? -> letzter angefahrener Halt */
-export function endsEarly(trip, i) {
-  for (let k = i + 1; k < trip.stops.length; k++) if (trip.stops[k].c) return trip.stops[k - 1].n;
+/** Endet die Fahrt hinter Halt i vorzeitig, bevor sie Halt j (Standard: Endhalt) erreicht? -> letzter angefahrener Halt */
+export function endsEarly(trip, i, j = trip.stops.length - 1) {
+  for (let k = i + 1; k <= j; k++) if (trip.stops[k].c) return trip.stops[k - 1].n;
   return null;
 }
-/** Verspätung bei Ankunft am Ziel (letzter Halt der Fahrt). */
-const arrLate = (trip) => late(trip.stops.at(-1));
-const arrAt = (trip) => { const e = trip.stops.at(-1); return addMin(parseLocal(e.a ?? e.d), late(e)); };
+/** Verspätung bei Ankunft am Ziel (Halt j, Standard: letzter Halt der Fahrt). */
+const arrLate = (trip, j = trip.stops.length - 1) => late(trip.stops[j]);
+const arrAt = (trip, j = trip.stops.length - 1) => { const e = trip.stops[j]; return addMin(parseLocal(e.a ?? e.d), late(e)); };
 /** Gemessene Ankunftsverspätung – nur wenn die Fahrt kurz vor Ankunft noch beobachtet wurde, sonst null. */
 const arrObserved = (trip, seenAt) =>
   seenAt && seenAt >= fmt(addMin(arrAt(trip), -OBSERVED_WINDOW)) ? arrLate(trip) : null;
@@ -474,9 +474,9 @@ async function inbound(db, trip) {
 const partialKnownAt = (trip, i) =>
   trip.stops.slice(i + 1).filter((x) => x.c && x.cAt).map((x) => x.cAt).sort()[0] ?? null;
 
-function stopOutcome(trip, i) {
+function stopOutcome(trip, i, j) {
   if (trip.stops[i].c || trip.cancelled) return "cancelled";
-  return endsEarly(trip, i) ? "partial" : "ran";
+  return endsEarly(trip, i, j) ? "partial" : "ran";
 }
 
 /** Abgeschlossene Fahrten in Ergebnisse je Halt umwandeln (Grundlage der Statistik). */
@@ -623,12 +623,11 @@ function onTime(m, { pRun, slotKey, T, todayLate, wcat, delayNow, left }) {
   return { pOnTime: Math.min(Math.max(pRun * (1 - pLate), 0.01), 0.99), pLate, delayNow, nArr: Math.round(m.arr.reduce((a, h) => a + h.w, 0)) };
 }
 
-async function predictOne(db, trip, i, m, today, now, fresh, line, wmap, calib, T = LATE_LIMIT, todayLate = []) {
+async function predictOne(db, trip, i, j, dest, m, today, now, fresh, line, wmap, calib, T = LATE_LIMIT, todayLate = []) {
   const s = trip.stops[i];
-  const dest = DIRS[trip.dir].dest;
   const reasons = [];
   const timeline = trip.stops.map((x, k) => ({
-    station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c, mine: k === i,
+    station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c, mine: k === i, dest: k === j,
     past: addMin(parseLocal(sDep(x)), late(x)) < now,
   }));
   const delay = late(s);
@@ -636,7 +635,7 @@ async function predictOne(db, trip, i, m, today, now, fresh, line, wmap, calib, 
   const planned = parseLocal(s.d);
   const slotKey = `${s.d.slice(11)}|${dayGroup(planned)}`;
   const wcat = weatherCategory(weatherAt(wmap, s.d));
-  const last = trip.stops.at(-1);
+  const last = trip.stops[j];
   const arrPlanned = hhmm(last.a ?? last.d);
   const punct = (pRun, expectedDelay) => {
     const delayNow = Math.max(expectedDelay, late(last));
@@ -648,7 +647,7 @@ async function predictOne(db, trip, i, m, today, now, fresh, line, wmap, calib, 
     reasons.push({ level: "bad", text: `Ausfall hier gemeldet${s.cAt ? ` (seit ${hhmm(s.cAt)})` : ""}` });
     return { ...base, pRun: P_RUN_IF_CANCELLED, pRaw: P_RUN_IF_CANCELLED, state: "cancelled", range: [0.01, 0.1], confidence: "hoch", confidenceNote: "offiziell gemeldet", ...punct(P_RUN_IF_CANCELLED, 0) };
   }
-  const end = endsEarly(trip, i);
+  const end = endsEarly(trip, i, j);
   if (end) {
     reasons.push({ level: "bad", text: `Fährt nicht bis ${dest} – endet in ${end}` });
     return { ...base, pRun: P_RUN_IF_CANCELLED, pRaw: P_RUN_IF_CANCELLED, state: "partial", endsAt: end, range: [0.01, 0.1], confidence: "hoch", confidenceNote: "offiziell gemeldet", ...punct(P_RUN_IF_CANCELLED, 0) };
@@ -752,12 +751,23 @@ export async function lineStations(db) {
   return JSON.parse((await getMeta(db, "line")) ?? "[]");
 }
 
-export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T = LATE_LIMIT) {
+export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T = LATE_LIMIT, toId = null) {
   if (!DIRS[dir]) dir = "ms";
   if (!LATE_LIMITS.includes(T)) T = LATE_LIMIT;
   const line = await lineStations(db);
   const st = line.find((s) => s.id === stationId) ?? line.find((s) => s.id === POLL_STATION)
     ?? { id: POLL_STATION, name: "Werne a. d. Lippe" };
+  // Ziel: frei wählbarer Halt (bestimmt die Richtung), sonst der Endhalt der Richtung
+  const si = line.findIndex((s) => s.id === st.id);
+  let to = toId && toId !== st.id ? line.find((s) => s.id === toId) : null;
+  if (to && si >= 0) dir = line.indexOf(to) > si ? "ms" : "do"; else to = null;
+  const endOf = (d) => (line.length ? (d === "ms" ? line.at(-1) : line[0]) : null);
+  if (!to && endOf(dir)?.id === st.id) dir = dir === "ms" ? "do" : "ms";   // vom Endhalt aus gibt es nur eine Richtung
+  const terminus = endOf(dir);
+  to ??= terminus ?? { id: null, name: DIRS[dir].dest };
+  const toEnd = !terminus || to.id === terminus.id;
+  const dest = toEnd ? DIRS[dir].dest : to.name;
+  const jOf = (t) => (toEnd ? t.stops.length - 1 : t.stops.findIndex((x) => x.id === to.id));
 
   const { results: hist } = await db.prepare(
     `SELECT dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather, partial_known_at, arr_delay FROM outcomes
@@ -772,16 +782,16 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
   // heutige Lage an dieser Station: abgefahrene der letzten Stunden + bereits gemeldete Ausfälle
   const today = [], upcoming = [], todayLate = [];
   for (const t of rows.map(rowToTrip)) {
-    const i = t.stops.findIndex((s) => s.id === st.id);
-    if (i < 0 || !t.stops[i].d) continue;
+    const i = t.stops.findIndex((s) => s.id === st.id), j = jOf(t);
+    if (i < 0 || !t.stops[i].d || j <= i) continue;
     const dep = parseLocal(t.stops[i].d);
-    const failed = stopOutcome(t, i) !== "ran";
+    const failed = stopOutcome(t, i, j) !== "ran";
     if (dep < now && dep >= addMin(now, -TODAY_WINDOW_H * 60)) {
       today.push({ trip: t.key, failed });
-      if (!failed) todayLate.push(arrLate(t));   // heutige Ankünfte (bzw. aktuelle Prognose) am Ziel
+      if (!failed) todayLate.push(arrLate(t, j));   // heutige Ankünfte (bzw. aktuelle Prognose) am Ziel
     }
     else if (dep >= now && dep <= addMin(now, 120) && failed) today.push({ trip: t.key, failed: true });
-    if (addMin(dep, t.stops[i].c ? 0 : late(t.stops[i])) >= now) upcoming.push([t, i]);   // noch nicht abgefahren
+    if (addMin(dep, t.stops[i].c ? 0 : late(t.stops[i])) >= now) upcoming.push([t, i, j]);   // noch nicht abgefahren
   }
   upcoming.sort((a, b) => (a[0].stops[a[1]].d < b[0].stops[b[1]].d ? -1 : 1));
 
@@ -810,24 +820,24 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
   }
   const fresh = !!seen && minutes(parseLocal(seen), now) <= 15;
   const departures = [];
-  for (const [t, i] of upcoming.slice(0, limit)) {
+  for (const [t, i, j] of upcoming.slice(0, limit)) {
     const s = t.stops[i];
     departures.push({
-      planned: s.d, time: hhmm(s.d), train: `RB50 · ${t.train}`, platform: s.pl, destination: DIRS[dir].dest,
+      planned: s.d, time: hhmm(s.d), train: `RB50 · ${t.train}`, platform: s.pl, destination: dest,
       trip: t.key,
-      ...(await predictOne(db, t, i, m, today, now, fresh, line, wmap, calib, T, todayLate)),
+      ...(await predictOne(db, t, i, j, dest, m, today, now, fresh, line, wmap, calib, T, todayLate)),
     });
   }
 
   // Bahnen, die hier schon abgefahren, aber noch nicht am Ziel sind ("Deine Bahn ist unterwegs")
   const onboard = [];
   for (const t of rows.map(rowToTrip)) {
-    const i = t.stops.findIndex((x) => x.id === st.id);
-    if (i < 0 || !t.stops[i].d || t.stops[i].c || t.cancelled) continue;
+    const i = t.stops.findIndex((x) => x.id === st.id), j = jOf(t);
+    if (i < 0 || !t.stops[i].d || j <= i || t.stops[i].c || t.cancelled) continue;
     const gone = addMin(parseLocal(t.stops[i].d), late(t.stops[i]));
     if (gone >= now || minutes(gone, now) > 120) continue;      // noch nicht abgefahren: steht oben als "nächste Bahn"
-    const end = endsEarly(t, i);
-    const lastIdx = end ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : t.stops.length - 1;
+    const end = endsEarly(t, i, j);
+    const lastIdx = end ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : j;
     const last = t.stops[lastIdx];
     const eta = addMin(parseLocal(last.a ?? last.d), late(last));
     if (minutes(eta, now) > 5) continue;                         // angekommen
@@ -836,7 +846,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
     const nextStop = k >= 0 ? t.stops[k] : null;
     const remaining = Math.max(0, minutes(now, eta)) / Math.max(1, minutes(gone, eta));
     onboard.push({
-      key: t.key, train: `RB50 · ${t.train}`, depTime: hhmm(t.stops[i].d), destination: DIRS[dir].dest,
+      key: t.key, train: `RB50 · ${t.train}`, depTime: hhmm(t.stops[i].d), destination: dest,
       endsAt: end, endsKnownAt: hhmm(partialKnownAt(t, i)),
       eta: fmt(eta).slice(11), etaDelay: late(last), arrPlanned: hhmm(last.a ?? last.d),
       position: !nextStop ? `in ${last.n}` : prev && prev.id !== nextStop.id && minutes(now, addMin(parseLocal(sDep(nextStop)), late(nextStop))) > 1
@@ -848,7 +858,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
       limit: T,
       seen: t.seen_at, infos: t.infos,
       timeline: t.stops.map((x, n) => ({ station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c,
-        mine: n === i, past: addMin(parseLocal(sDep(x)), late(x)) < now })),
+        mine: n === i, dest: n === j, past: addMin(parseLocal(sDep(x)), late(x)) < now })),
     });
   }
 
@@ -859,24 +869,24 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
     "SELECT * FROM trips WHERE dir = ? AND first_dep BETWEEN ? AND ? ORDER BY first_dep"
   ).bind(dir, `${today0} 00:00`, fmt(now)).all();
   for (const t of todays.map(rowToTrip)) {
-    const i = t.stops.findIndex((x) => x.id === st.id);
-    if (i < 0 || !t.stops[i].d || !t.stops[i].d.startsWith(today0)) continue;
+    const i = t.stops.findIndex((x) => x.id === st.id), j = jOf(t);
+    if (i < 0 || j <= i || !t.stops[i].d || !t.stops[i].d.startsWith(today0)) continue;
     const s = t.stops[i];
     if (addMin(parseLocal(s.d), s.c ? 0 : late(s)) >= now) continue;
     const pred = await db.prepare(
       "SELECT p_shown, p_ontime FROM predictions WHERE trip = ? AND station = ? ORDER BY ABS(lead - 30) LIMIT 1"
     ).bind(t.key, st.id).first();
-    const outcome = stopOutcome(t, i);
-    const lastIdx = outcome === "partial" ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : t.stops.length - 1;
-    const arrived = outcome !== "ran" || arrAt(t) < now;   // Pünktlichkeit erst nach Ankunft bewerten
+    const outcome = stopOutcome(t, i, j);
+    const lastIdx = outcome === "partial" ? t.stops.findIndex((x, k) => k > i && x.c) - 1 : j;
+    const arrived = outcome !== "ran" || arrAt(t, j) < now;   // Pünktlichkeit erst nach Ankunft bewerten
     history.push({
       time: hhmm(s.d), train: t.train, delay: s.c ? null : late(s), outcome,
-      endsAt: outcome === "partial" ? endsEarly(t, i) : null,
+      endsAt: outcome === "partial" ? endsEarly(t, i, j) : null,
       arrDelay: outcome === "ran" ? late(t.stops[lastIdx]) : null,
-      predicted: pred?.p_shown ?? null,
+      predicted: toEnd ? (pred?.p_shown ?? null) : null,   // protokolliert wird bis zum Endhalt
       arrived,
       onTime: !arrived ? null : outcome === "ran" ? late(t.stops[lastIdx]) <= T : false,
-      predictedOnTime: arrived && T === LATE_LIMIT ? (pred?.p_ontime ?? null) : null,   // protokolliert wird für 30 min
+      predictedOnTime: arrived && toEnd && T === LATE_LIMIT ? (pred?.p_ontime ?? null) : null,   // protokolliert wird für 30 min
     });
   }
   history.reverse();
@@ -914,7 +924,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
   ).bind(st.id, dir, fmt(addMin(now, -14 * 1440))).all();
 
   return {
-    station: st, dir, now: fmt(now), lastSeen: seen,
+    station: st, to: { id: to.id, name: to.name }, toEnd, dir, now: fmt(now), lastSeen: seen,
     weather: wNow && { temp: wNow.t, gusts: wNow.g, precip: wNow.p, snow: wNow.s, alert: weatherCategory(wNow)?.label ?? null },
     stations: line.length ? line : [st],
     dirs: Object.entries(DIRS).map(([id, d]) => ({ id, label: d.label })),
