@@ -35,7 +35,8 @@ const OBSERVED_WINDOW = 15;      // Halt gilt als beobachtet, wenn Fahrt bis x m
 const PRIOR_FAIL_IF_CONFLICT = 0.12; // verspäteter Zug auf demselben Gleis kurz vor/nach mir (wird gelernt)
 const CONFLICT_WINDOW = 12;      // ± Minuten um meine Abfahrt, in denen ein anderer Zug stört
 const CONFLICT_MIN_DELAY = 5;    // ab so viel Verspätung zählt der andere Zug als Störung
-const CONFLICT_PRIOR_PUSH = 0.5; // Annahme: ich warte ca. halb so lange, wie der andere Zug zu spät ist
+const CONFLICT_PRIOR_PUSH = 0.25; // Annahme: ca. 1/4 der Verspätung des anderen Zuges kommt bei mir an (gemessen 0,1–0,26)
+const CONFLICT_PRIOR_MIN = 100;  // Stärke der Annahme in Minuten Verspätung des anderen Zuges
 
 // Pünktlichkeit am Ziel ("komme ich rechtzeitig an?"): Ankunft mit höchstens LATE_LIMIT min Verspätung
 export const LATE_LIMIT = 30;
@@ -534,7 +535,8 @@ function model(hist, now) {
   const slots = new Map();
   const leads = [];
   const sig = { up: [0, 0], in: [0, 0], cf: [0, 0] };
-  const push = { n: 0, sum: 0 };     // eigene Verspätung je Minute Verspätung des störenden Zuges
+  // eigene Verspätung über dem Normalfall je Minute Verspätung des störenden Zuges
+  const push = { w: 0, mine: 0, other: 0 }, calm = { w: 0, d: 0 };
   const wx = {};                     // Wetterkategorie -> [n, Ausfälle]
   let lateW = 0;                     // Teilausfälle, die erst nach der Abfahrt bekannt wurden
   const arr = [];                    // bis zum Ziel gefahren: Ankunftsverspätung und Zuwachs ab hier
@@ -554,8 +556,8 @@ function model(hist, now) {
     if (h.weather) { const x = (wx[h.weather] ??= [0, 0]); x[0]++; x[1] += f; }
     if (h.conflict_delay > 0) {
       sig.cf[0]++; sig.cf[1] += f;
-      if (!f) { push.n++; push.sum += (h.delay ?? 0) / h.conflict_delay; }
-    }
+      if (!f) { push.w += w; push.mine += w * (h.delay ?? 0); push.other += w * h.conflict_delay; }
+    } else if (!f) { calm.w += w; calm.d += w * (h.delay ?? 0); }
   }
   const rLine = (fSum + PRIOR_FAIL * PRIOR_STRENGTH) / (wSum + PRIOR_STRENGTH);
   // Wetterfaktor als Odds-Verhältnis gegenüber "normalem" Wetter, Annahme -> gemessen
@@ -572,8 +574,10 @@ function model(hist, now) {
     pUp: (sig.up[1] + PRIOR_FAIL_IF_UPSTREAM * SIGNAL_PRIOR_N) / (sig.up[0] + SIGNAL_PRIOR_N),
     pIn: (sig.in[1] + PRIOR_FAIL_IF_INBOUND * SIGNAL_PRIOR_N) / (sig.in[0] + SIGNAL_PRIOR_N),
     pConf: (sig.cf[1] + PRIOR_FAIL_IF_CONFLICT * SIGNAL_PRIOR_N) / (sig.cf[0] + SIGNAL_PRIOR_N),
-    // wie viel der Verspätung des anderen Zuges bei mir ankommt (geschrumpft zur Annahme)
-    pushRatio: Math.min(1, (push.sum + CONFLICT_PRIOR_PUSH * SIGNAL_PRIOR_N) / (push.n + SIGNAL_PRIOR_N)),
+    // wie viel der Verspätung des anderen Zuges bei mir ankommt: nur der Überschuss über die übliche
+    // eigene Verspätung zählt (die hätte ich auch ohne den anderen Zug), geschrumpft zur Annahme
+    pushRatio: Math.min(Math.max((push.mine - push.w * (calm.w ? calm.d / calm.w : 0) + CONFLICT_PRIOR_PUSH * CONFLICT_PRIOR_MIN)
+      / (push.other + CONFLICT_PRIOR_MIN), 0), 1),
   };
 }
 
@@ -627,7 +631,7 @@ async function predictOne(db, trip, i, j, dest, m, today, now, fresh, line, wmap
   const s = trip.stops[i];
   const reasons = [];
   const timeline = trip.stops.map((x, k) => ({
-    station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c, mine: k === i, dest: k === j,
+    station: x.n, time: x.virt ? null : hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c, mine: k === i, dest: k === j,
     past: addMin(parseLocal(sDep(x)), late(x)) < now,
   }));
   const delay = late(s);
@@ -767,7 +771,11 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
   to ??= terminus ?? { id: null, name: DIRS[dir].dest };
   const toEnd = !terminus || to.id === terminus.id;
   const dest = toEnd ? DIRS[dir].dest : to.name;
-  const jOf = (t) => (toEnd ? t.stops.length - 1 : t.stops.findIndex((x) => x.id === to.id));
+  // Fährt eine Fahrt gar nicht bis zum Ziel (z. B. nur Lünen – Münster: die Auskunft lässt den Rest weg),
+  // wird das Ziel als ausgefallener Halt angehängt -> sie erscheint als "endet in Lünen", nicht als "fährt bis Dortmund"
+  const toGoal = (t) => (!terminus || t.stops.some((x) => x.id === to.id) ? t
+    : { ...t, stops: [...t.stops, { id: to.id, n: to.name, a: t.stops.at(-1).a ?? t.stops.at(-1).d, c: 1, cAt: null, virt: 1 }] });
+  const jOf = (t) => (!terminus ? t.stops.length - 1 : t.stops.findIndex((x) => x.id === to.id));
 
   const { results: hist } = await db.prepare(
     `SELECT dep, outcome, cancel_known_at, delay, sig_upstream, sig_inbound, conflict_delay, weather, partial_known_at, arr_delay FROM outcomes
@@ -781,7 +789,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
 
   // heutige Lage an dieser Station: abgefahrene der letzten Stunden + bereits gemeldete Ausfälle
   const today = [], upcoming = [], todayLate = [];
-  for (const t of rows.map(rowToTrip)) {
+  for (const t of rows.map(rowToTrip).map(toGoal)) {
     const i = t.stops.findIndex((s) => s.id === st.id), j = jOf(t);
     if (i < 0 || !t.stops[i].d || j <= i) continue;
     const dep = parseLocal(t.stops[i].d);
@@ -831,7 +839,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
 
   // Bahnen, die hier schon abgefahren, aber noch nicht am Ziel sind ("Deine Bahn ist unterwegs")
   const onboard = [];
-  for (const t of rows.map(rowToTrip)) {
+  for (const t of rows.map(rowToTrip).map(toGoal)) {
     const i = t.stops.findIndex((x) => x.id === st.id), j = jOf(t);
     if (i < 0 || !t.stops[i].d || j <= i || t.stops[i].c || t.cancelled) continue;
     const gone = addMin(parseLocal(t.stops[i].d), late(t.stops[i]));
@@ -857,7 +865,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
         * (1 - growTail(m, (T + 1 - late(last)) / Math.max(remaining, 0.15))), 0.01), 0.99),
       limit: T,
       seen: t.seen_at, infos: t.infos,
-      timeline: t.stops.map((x, n) => ({ station: x.n, time: hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c,
+      timeline: t.stops.map((x, n) => ({ station: x.n, time: x.virt ? null : hhmm(x.d ?? x.a), delay: late(x) || null, cancelled: !!x.c,
         mine: n === i, dest: n === j, past: addMin(parseLocal(sDep(x)), late(x)) < now })),
     });
   }
@@ -868,7 +876,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
   const { results: todays } = await db.prepare(
     "SELECT * FROM trips WHERE dir = ? AND first_dep BETWEEN ? AND ? ORDER BY first_dep"
   ).bind(dir, `${today0} 00:00`, fmt(now)).all();
-  for (const t of todays.map(rowToTrip)) {
+  for (const t of todays.map(rowToTrip).map(toGoal)) {
     const i = t.stops.findIndex((x) => x.id === st.id), j = jOf(t);
     if (i < 0 || j <= i || !t.stops[i].d || !t.stops[i].d.startsWith(today0)) continue;
     const s = t.stops[i];

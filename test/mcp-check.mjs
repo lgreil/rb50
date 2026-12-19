@@ -93,6 +93,17 @@ assert.equal((await api2(`station=${DO}&dir=do`)).dir, "ms");
 const mw = (await call("get_departures", { station: "Münster", destination: "Werne" })).structuredContent;
 assert.equal(mw.destination, "Werne a. d. Lippe"); assert.equal(mw.direction, "nach Dortmund");
 
+// Fahrt, die laut Auskunft nur Münster – Lünen fährt: ab Werne nach Dortmund "endet in Lünen", nicht "fährt bis Dortmund"
+const next = (await api2(`station=${W}&dir=do`)).departures[0];
+const row = await db.prepare("SELECT stops FROM trips WHERE key = ?").bind(next.trip).first();
+const cut = JSON.parse(row.stops); cut.splice(cut.findIndex((x) => x.id === LUE) + 1);
+await db.prepare("UPDATE trips SET stops = ? WHERE key = ?").bind(JSON.stringify(cut), next.trip).run();
+const short = (await api2(`station=${W}&dir=do`)).departures.find((x) => x.trip === next.trip);
+assert.equal(short.state, "partial"); assert.equal(short.endsAt, "Lünen Hbf"); assert.ok(short.pRun < 0.1 && short.pOnTime < 0.1);
+assert.equal(short.timeline.at(-1).cancelled, true); assert.equal(short.timeline.at(-1).time, null);
+const toLue = (await api2(`station=${W}&to=${LUE}`)).departures.find((x) => x.trip === next.trip);
+assert.notEqual(toLue.state, "partial", "bis Lünen fährt sie ja");
+
 console.log(`Strecke ok: Münster -> Werne ${msW.departures[0].time} fährt ${Math.round(msW.departures[0].pRun * 100)} % · an ${msW.departures[0].arrPlanned}`);
 console.log(`MCP ok: ${tools.length} Werkzeuge · nächste Bahn Werne ${d.departures[0].planned} `
   + `fährt ${Math.round(d.departures[0].p_runs * 100)} % · pünktlich ${Math.round(d.departures[0].p_on_time * 100)} %`);
