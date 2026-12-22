@@ -166,10 +166,8 @@
   .row { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
   .rowwrap { display: flex; align-items: center; border-top: 1px solid var(--line); padding-right: 6px; }
   .list h2 + .rowwrap { border-top: 0; }
-  .list.board h2 { color: var(--text); }
-  /* Gelber Abfahrtsplan aus dem Schaukasten */
-  .poster { padding-top: 0; overflow: hidden; }
-  .poster h2 { margin: 0; padding: 9px 16px 8px; background: #ffd500; color: #111318; } .poster h2 .more { color: #111318; }
+  /* gelber Streifen wie am Abfahrtsplan */
+  .poster { border-top: 3px solid #f5c800; }
   .row .t { font-weight: 750; font-size: 17px; }
   .row .t small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
   .row .info { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -196,10 +194,8 @@
     --good: #7ee8a2; --good-bg: #7ee8a226; --warn: #ffd34d; --warn-bg: #ffd34d26; --bad: #ffa8a8; --bad-bg: #ffa8a826;
     background: linear-gradient(#123a86, #0d2e6e); color: var(--text); border-radius: 10px; box-shadow: inset 0 0 0 1.5px #ffffff2e; }
   .board .verdict { background: #fff; } .board .v-good { color: #15703a; } .board .v-warn { color: #92400e; } .board .v-bad { color: #b3202a; }
-  .board.rows { padding: 2px 14px; } .board .wrow:last-child { border-bottom: 0; }
-  .toward small { color: var(--muted); } .board .wrow .more { color: #fff; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #ffffff80; }
-  .board .wrow.new { transform-origin: top; animation: unfold .45s cubic-bezier(.3, 0, .2, 1); }
-  @keyframes unfold { from { transform: perspective(500px) rotateX(-90deg); opacity: .3; } }
+  .toward small { color: var(--muted); }
+  .wrow.new { animation: appear .4s ease-out; } @keyframes appear { from { opacity: 0; transform: translateY(-6px); } }
   .board.timer { padding: 14px 12px 12px; margin-bottom: 12px; }
   .board .icon { background: #ffffff1f; color: #fff; box-shadow: none; width: 40px; height: 44px; border-radius: 10px; } .board .icon:active { background: #ffffff3d; }
   .board .days button { padding: 10px 0; border-radius: 8px; background: none; color: #c9d6f2; box-shadow: inset 0 0 0 1px #ffffff4d; }
@@ -223,13 +219,13 @@
   /* Bahnhofsuhr: Zifferblatt bleibt auch im Dunkeln hell, wie am Bahnsteig */
   .clock { flex: none; width: 104px; height: 104px; border-radius: 99px; background: #23262b; padding: 5px; box-shadow: 0 2px 6px #0003, inset 0 0 0 1px #4a4f57; }
   .clock svg { display: block; width: 100%; height: 100%; }
-  .mini { width: 36px; height: 36px; padding: 2px; } .mini .thin { display: none; } .mini .hand { transition-duration: .2s; }
+  .mini { width: 36px; height: 36px; padding: 2px; } .mini .thin { display: none; } .mini .hand { transition-duration: .5s; } .mini .s { transition: transform 1s linear; }
   .clock .face { fill: #faf8f0; stroke: #d9d5c7; stroke-width: 1; }
   .clock .ticks { stroke: #16181c; }
   .clock .hand { fill: #16181c; transform-origin: 50px 50px; transition: transform var(--dur, 1s) cubic-bezier(.45, .05, .25, 1); }
   .clock .h { transform: rotate(var(--h, 0deg)); } .clock .m { transform: rotate(var(--m, 0deg)); }
   .clock .s { fill: #c8102e; transform: rotate(var(--s, 0deg)); } .clock .hub { fill: #c8102e; }
-  @media (prefers-reduced-motion: reduce) { .clock .hand { transition: none; } .board .wrow.new { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .clock .hand { transition: none; } .wrow.new { animation: none; } }
   .btn { background: var(--accent); color: #fff; font-weight: 650; border-radius: 10px; padding: 10px 14px; } .btn:disabled { opacity: .5; }
   @media (prefers-color-scheme: dark) { .btn, .opts .days button[aria-pressed="true"] { color: #17132a; } }
 

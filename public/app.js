@@ -326,12 +326,12 @@ function setClock(el, time, back = false) {
   const step = back ? -wrap(clockAt - min) : wrap(min - clockAt);
   clockAt += step;
   if (step) clockTurn += back ? -1 : 1;
-  el.style.setProperty("--dur", `${Math.min(0.9 + Math.abs(step) / 400, 2)}s`);
+  el.style.setProperty("--dur", `${Math.min(0.7 + Math.abs(step) / 1000, 1.2)}s`);
   el.style.setProperty("--h", `${clockAt / 2}deg`); el.style.setProperty("--m", `${clockAt * 6}deg`); el.style.setProperty("--s", `${clockTurn * 360}deg`);
 }
 
-// Fallblattanzeige: jede Ziffer blättert wie am Bahnsteig nur vorwärts, bis sie stimmt. Neue Ziele gelten sofort, auch mitten im Lauf.
-const FLIP_MS = 90, WRAPS = [3, 10, 6, 10];            // so viele Blätter hat jede Stelle von HH:MM
+// Fallblattanzeige: geänderte Ziffern klappen einmal weich um. Bei schnellem Tippen folgt direkt die zuletzt gewählte Zeit.
+const FLIP_MS = 300;
 const flapsHtml = (time) => [...time].map((c) => (c === ":" ? `<i class="colon">:</i>`
   : `<span class="flap"><b class="up">${c}</b><b class="lo">${c}</b><b class="up fall"></b><b class="lo land"></b></span>`)).join("");
 function setFlaps(el, time) {
@@ -345,7 +345,7 @@ function setFlaps(el, time) {
       const now = lo.textContent;
       if (now === f.dataset.to || !f.isConnected) { delete f.dataset.run; return; }
       f.dataset.run = 1;
-      const next = String((+now + 1) % WRAPS[k]);
+      const next = f.dataset.to;
       fall.textContent = now; up.textContent = land.textContent = next;
       fall.animate([{ transform: "rotateX(0)", visibility: "visible" }, { transform: "rotateX(-90deg)", visibility: "visible" }], { duration: FLIP_MS / 2, easing: "ease-in" });
       land.animate([{ transform: "rotateX(90deg)", visibility: "visible" }, { transform: "rotateX(0)", visibility: "visible" }], { duration: FLIP_MS / 2, delay: FLIP_MS / 2, easing: "ease-out" });
@@ -362,7 +362,7 @@ async function bellsSheet(error = "", added = "") {
   const list = watches.filter((w) => !w.date || w.date >= today);
   const route = { station: data.station.id, to: data.to.id, date: "" };
   openSheet("Meine Glocken", !pushOk ? `<p class="note">${pushHint()}</p>` : `
-    ${list.length ? `<div class="board rows">${list.map((w) => `<div class="wrow ${!w.date && w.time === added && sameSlot(w, added) ? "new" : ""}"><span class="t num">${esc(w.time)}</span>
+    ${list.length ? `<div>${list.map((w) => `<div class="wrow ${!w.date && w.time === added && sameSlot(w, added) ? "new" : ""}"><span class="t num">${esc(w.time)}</span>
       <span><b>${w.date ? `nur ${dayLabel(w.date)}` : daysLabel(w.days)}</b><small>${esc(stName(w.station))} → ${esc(stName(w.to))}</small></span>
       <button class="more" data-del="${watches.indexOf(w)}" aria-label="Glocke ${esc(w.time)} entfernen">Entfernen</button></div>`).join("")}</div>`
       : `<p class="note" style="margin-top:0">Noch keine. Tippe bei einer Abfahrt auf die Glocke.</p>`}
@@ -506,7 +506,7 @@ function render(offline = false) {
       </button>
     </div>
 
-    <section class="card board list">
+    <section class="card list">
       <h2>Danach</h2>
       ${rest.map((d, k) => `
         <div class="rowwrap"><button class="row" data-dep="${k + 1}">
