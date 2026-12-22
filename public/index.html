@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RB50 – fährt sie?</title>
-<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e9ebee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f15" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -15,15 +15,15 @@
 <link rel="icon" href="/icons/icon-192.png">
 <style>
   :root {
-    --bg: #f3f4f6; --card: #fff; --text: #111318; --muted: #6b7280; --line: #e7e8ec; --track: #e7e8ec;
+    --bg: #e9ebee; --card: #fff; --text: #111318; --muted: #6b7280; --line: #e7e8ec; --track: #e7e8ec;
     --good: #15803d; --good-bg: #e7f6ec; --warn: #b45309; --warn-bg: #fdf3e1; --bad: #c0262d; --bad-bg: #fde8e8;
-    --accent: #6d28d9; --shadow: 0 1px 2px #0000000f, 0 1px 1px #00000008;
+    --accent: #123a86; --shadow: 0 1px 2px #0000000f, 0 1px 1px #00000008;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1115; --card: #181b21; --text: #f2f3f5; --muted: #9aa1ad; --line: #262a32; --track: #2a2e37;
+      --bg: #0c0f15; --card: #181b21; --text: #f2f3f5; --muted: #9aa1ad; --line: #262a32; --track: #2a2e37;
       --good: #4ade80; --good-bg: #4ade8018; --warn: #fbbf24; --warn-bg: #fbbf2418; --bad: #f87171; --bad-bg: #f8717118;
-      --accent: #a78bfa; --shadow: none;
+      --accent: #8db4ff; --shadow: none;
     }
   }
   * { box-sizing: border-box; }
@@ -37,11 +37,11 @@
 
   /* Kopf */
   .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-  .badge { background: var(--accent); color: #fff; font-weight: 800; border-radius: 7px; padding: 2px 7px; font-size: 13px; }
+  .badge { background: #123a86; color: #fff; box-shadow: inset 0 0 0 1.5px #ffffff4d; font-weight: 800; border-radius: 5px; padding: 2px 7px; font-size: 13px; }
   .title { flex: 1; font-size: 17px; font-weight: 750; }
   /* Strecke: Ab / Nach untereinander, verbunden wie auf einem Ticket, rechts der Tausch-Knopf */
   .route { display: grid; grid-template-columns: 18px minmax(0, 1fr) 44px; align-items: center; column-gap: 10px;
-    background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 6px 10px 6px 14px; margin-bottom: 12px; }
+    padding: 6px 10px 6px 14px; margin-bottom: 12px; }
   .rdots { display: flex; flex-direction: column; align-items: center; align-self: stretch; padding: 15px 0; }
   .rdots i { flex: none; width: 10px; height: 10px; border-radius: 99px; box-sizing: border-box; }
   .rdots .a { border: 2.5px solid var(--accent); }
@@ -53,6 +53,7 @@
   .pick small { flex: none; width: 34px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .pick select { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text);
     font: inherit; font-size: 17px; font-weight: 750; letter-spacing: -.01em; padding: 0 18px 0 0; text-overflow: ellipsis; cursor: pointer; }
+  .pick option { color: #111318; background: #fff; }
   .pick::after { content: ""; position: absolute; right: 4px; top: 50%; width: 6px; height: 6px; margin-top: -5px;
     border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
   .swap { width: 40px; height: 40px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent);
@@ -63,13 +64,22 @@
   .icon svg { width: 18px; height: 18px; }
   .spin svg { animation: spin .9s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
 
-  .card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); margin-bottom: 12px; }
-  .banner { border-radius: 12px; padding: 9px 12px; font-size: 13px; margin-bottom: 12px; background: var(--warn-bg); color: var(--warn); }
+  .card { background: var(--card); border-radius: 10px; box-shadow: var(--shadow); margin-bottom: 12px; }
+  .banner { border-radius: 6px; border-left: 4px solid var(--warn); padding: 9px 12px; font-size: 13px; margin-bottom: 12px; background: var(--warn-bg); color: var(--warn); }
 
   /* Hauptkarte */
   .hero { padding: 16px; }
   .hero-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   .eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  /* Zugzielanzeiger: Zeit als Fallblatt, Gleis als Schild, Prognose als weißer Laufstreifen */
+  .now { display: flex; align-items: center; gap: 12px; margin: 8px 0 6px; }
+  .now .flap { width: 32px; height: 50px; } .now .flap b { font-size: 36px; line-height: 50px; } .now .colon { font-size: 28px; }
+  .now .digits { display: flex; align-items: center; gap: 2px; position: relative; }
+  .now .digits.out::after { content: ""; position: absolute; left: -4px; right: -4px; top: calc(50% - 2px); height: 4px; background: #ff8a8a; border-radius: 2px; }
+  .plat { background: #fff; color: #123a86; border-radius: 5px; min-width: 44px; height: 50px; padding: 5px 6px 0; text-align: center; font-size: 25px; font-weight: 800; line-height: 26px; }
+  .plat small { display: block; font-size: 10px; font-weight: 700; line-height: 12px; }
+  .hero .sub b { color: var(--text); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .bigtime { font-size: 46px; font-weight: 800; letter-spacing: -.03em; line-height: 1; margin: 6px 0 4px; }
   .bigtime s { font-size: 20px; color: var(--muted); font-weight: 600; margin-right: 6px; letter-spacing: 0; }
   .sub { font-size: 14px; color: var(--muted); }
@@ -88,7 +98,7 @@
   .ring div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
   .ring b { font-size: 26px; font-weight: 800; line-height: 1; }
   .ring small { font-size: 11px; color: var(--muted); }
-  .verdict { margin-top: 14px; border-radius: 10px; padding: 9px 12px; font-weight: 700; font-size: 15px; }
+  .verdict { margin-top: 14px; border-radius: 4px; padding: 9px 12px; font-weight: 700; font-size: 15px; }
   .v-good { background: var(--good-bg); color: var(--good); } .v-warn { background: var(--warn-bg); color: var(--warn); } .v-bad { background: var(--bad-bg); color: var(--bad); }
   .why { margin-top: 10px; font-size: 14px; display: flex; gap: 8px; align-items: flex-start; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 99px; margin-top: 6px; background: var(--muted); }
@@ -117,19 +127,25 @@
   .map-head { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
   .legend { font-size: 11px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
   .lg { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-left: 6px; }
-  .lg.good { background: var(--good); } .lg.warn { background: var(--warn); } .lg.fv { background: var(--muted); border-radius: 2px; }
+  .lg.good { background: var(--good); } .lg.warn { background: var(--warn); }
+  .train { width: 48px; height: 20px; overflow: visible; vertical-align: -5px; }
+  .legend .train { width: 26px; height: 11px; margin-left: 6px; } td .train { width: 38px; height: 16px; margin-left: 4px; vertical-align: -3px; }
+  /* Wie eine alte gedruckte Streckenkarte: Papier, Gleissignatur, dunkle Tinte */
+  .paper { --paper: #f7f0dd; --ink: #2f2c25; --muted: #665f4e; background: var(--paper); }
+  .card.paper, #bigmap { box-shadow: inset 0 0 0 1px #8a7f641f, inset 0 0 0 4px var(--paper), inset 0 0 0 5px #8a7f6459, var(--shadow); }
+  .paper { overflow: hidden; } #bigmap { border-radius: 8px; padding: 10px 8px; }
+  @media (prefers-color-scheme: dark) { .paper { --paper: #24211a; --ink: #e9dfc6; --muted: #b3a98f; } }
   .map { width: 100%; height: auto; display: block; overflow: visible; }
-  .map .rail { fill: none; stroke: var(--track); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-  .map .st { fill: var(--card); stroke: var(--muted); stroke-width: 1.6; }
-  .map .st.me { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
-  .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; }
+  .map .rail { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
+  .map .rail.ties { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 6 6; }
+  .sketch path, .sketch circle[cx] { fill: var(--paper); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; stroke-linecap: round; } .sketch { opacity: .8; }
+  .sketch .fine { fill: none; stroke: var(--ink); stroke-width: .5; } .sketch .land { opacity: .75; } .sketch circle[fill] { fill: url(#soot); stroke: none; } .sketch .dark { fill: var(--ink); } .sketch .gold { fill: #e0a800; } .sketch .north { fill: #b3202a; }
+  .map .st { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
+  .map .st.me { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
+  .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
   .map .lbl.me { fill: var(--accent); font-weight: 800; }
-  .map .lbl.n { font-size: 9px; }
-  .map .tr circle:not(.halo), .map .tr rect { stroke: var(--card); stroke-width: 2; }
-  .map .tr.good circle:not(.halo) { fill: var(--good); } .map .tr.warn circle:not(.halo) { fill: var(--warn); } .map .tr.bad circle:not(.halo) { fill: var(--bad); }
-  .map .tr.fv rect { fill: var(--muted); }
-  .map .tr .arr { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .map .tr .tag { font-size: 9.5px; font-weight: 800; fill: var(--text); }
+  .map .good .sig { fill: var(--good); } .map .warn .sig { fill: var(--warn); } .map .bad .sig { fill: var(--bad); }
+  .map .tr .tag { font-size: 9.5px; font-weight: 800; fill: var(--paper); }
   .map .tr .halo { fill: none; stroke: var(--accent); stroke-width: 2.5; animation: halo 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
   @keyframes halo { 0% { opacity: .9; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.5); } }
   .map .tr { transition: transform 1s linear; }
@@ -144,22 +160,80 @@
 
   /* Kacheln */
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-  .tile { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); padding: 11px 12px; min-height: 76px; display: flex; flex-direction: column; min-width: 0; }
+  .tile { background: var(--card); border-radius: 8px; box-shadow: var(--shadow); padding: 11px 12px; min-height: 76px; display: flex; flex-direction: column; min-width: 0; }
   .tile .k { font-size: 12px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
-  .tile .k::after { content: "›"; }
+  .tile .k::after { content: "›"; } .tile .k .train { margin: -2px 8px -2px auto; }
   .tile .v { font-size: 20px; font-weight: 780; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Abfahrtsliste */
   .list { padding: 4px 0; }
   .list h2 { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 10px 16px 4px; }
-  .row { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 10px 16px; border-top: 1px solid var(--line); }
-  .list h2 + .row { border-top: 0; }
+  .row { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
+  .rowwrap { display: flex; align-items: center; border-top: 1px solid var(--line); padding-right: 6px; }
+  .list h2 + .rowwrap { border-top: 0; }
+  /* gelber Streifen wie am Abfahrtsplan */
+  .poster { border-top: 3px solid #f5c800; }
   .row .t { font-weight: 750; font-size: 17px; }
   .row .t small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
   .row .info { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .pill { font-weight: 750; font-size: 14px; border-radius: 99px; padding: 3px 9px; min-width: 54px; text-align: center; }
   .pill.good { background: var(--good-bg); } .pill.warn { background: var(--warn-bg); } .pill.bad { background: var(--bad-bg); }
+
+  /* Glocken */
+  .bell { flex: none; width: 48px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--muted); }
+  .bell svg { width: 21px; height: 21px; } .bell small { font-size: 10px; font-weight: 700; line-height: 1; }
+  .bell.on, .bells.on { color: var(--accent); } .bell.on .body, .bells.on .body { fill: currentColor; }
+  .hero .bell { align-self: flex-start; margin: -8px -10px 0 0; } .hero .bell svg { width: 25px; height: 25px; }
+  .opts { display: grid; gap: 8px; margin-top: 10px; }
+  .opt { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; }
+  .opt i { flex: none; width: 18px; height: 18px; border-radius: 99px; border: 2px solid var(--muted); }
+  .opt[aria-checked="true"] { border-color: var(--accent); } .opt[aria-checked="true"] i { border: 6px solid var(--accent); }
+  .opt.busy { opacity: .5; }
+  .opt small, .wrow small { display: block; font-size: 13px; color: var(--muted); }
+  .wrow { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .wrow .t { font-weight: 750; font-size: 17px; } .wrow .more { padding: 10px 0; }
+  .days { flex-wrap: nowrap; gap: 4px; } .days button { flex: 1; padding: 8px 0; text-align: center; transition: background .15s, color .15s; } .days .busy { opacity: .5; }
+  .slot { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .slot > div { flex: 1; min-width: 0; display: grid; gap: 10px; }
+  /* Blaue Anzeigetafel: sieht hell wie dunkel gleich aus. Eigene Farbwerte, damit alles darauf lesbar bleibt */
+  .board { --card: #123a86; --text: #fff; --muted: #c9d6f2; --line: #ffffff2e; --track: #ffffff33; --accent: #fff;
+    --good: #7ee8a2; --good-bg: #7ee8a226; --warn: #ffd34d; --warn-bg: #ffd34d26; --bad: #ffa8a8; --bad-bg: #ffa8a826;
+    background: linear-gradient(#123a86, #0d2e6e); color: var(--text); border-radius: 10px; box-shadow: inset 0 0 0 1.5px #ffffff2e; }
+  .board .verdict { background: #fff; } .board .v-good { color: #15703a; } .board .v-warn { color: #92400e; } .board .v-bad { color: #b3202a; }
+  .toward small { color: var(--muted); }
+  .wrow.new { animation: appear .4s ease-out; } @keyframes appear { from { opacity: 0; transform: translateY(-6px); } }
+  .board.timer { padding: 14px 12px 12px; margin-bottom: 12px; }
+  .board .icon { background: #ffffff1f; color: #fff; box-shadow: none; width: 40px; height: 44px; border-radius: 10px; } .board .icon:active { background: #ffffff3d; }
+  .board .days button { padding: 10px 0; border-radius: 8px; background: none; color: #c9d6f2; box-shadow: inset 0 0 0 1px #ffffff4d; }
+  .board .days button[aria-pressed="true"] { background: #fff; color: #0d2e6e; }
+  .toward { margin: 0; text-align: center; line-height: 1.25; } .toward small, .toward b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .toward small { font-size: 12px; }
+  /* Fallblätter; die echte Auswahlliste liegt unsichtbar darüber */
+  .flaps { position: relative; flex: 1; display: flex; justify-content: center; border-radius: 8px; }
+  #flaps { display: flex; align-items: center; gap: 2px; }
+  .colon { font-style: normal; font-weight: 800; font-size: 22px; }
+  .flap { position: relative; width: 24px; height: 40px; perspective: 200px; }
+  .flap b { position: absolute; inset: 0; border-radius: 4px; background: #14171c; color: #fff; font-size: 27px; font-weight: 700; line-height: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+  .flap .up { clip-path: inset(0 0 calc(50% + .5px) 0); background: #1f242b; } .flap .lo { clip-path: inset(calc(50% + .5px) 0 0 0); }
+  .flap .fall, .flap .land { visibility: hidden; }
+  @media (max-width: 359px) { .board.timer .clock { width: 76px; height: 76px; padding: 4px; } .board.timer .icon { width: 32px; } }
+  .flaps:focus-within:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 3px; }
+  .step { display: flex; align-items: center; gap: 4px; } .step .icon { font-size: 22px; line-height: 1; flex: none; }
+  .step .icon:disabled { opacity: .5; }
+  .step select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font: inherit; font-size: 16px; cursor: pointer; }
+  .step option { font-size: 16px; color: #111318; background: #fff; }
+  .btn.wide { width: 100%; text-align: center; }
+  /* Bahnhofsuhr: Zifferblatt bleibt auch im Dunkeln hell, wie am Bahnsteig */
+  .clock { flex: none; width: 104px; height: 104px; border-radius: 99px; background: #23262b; padding: 5px; box-shadow: 0 2px 6px #0003, inset 0 0 0 1px #4a4f57; }
+  .clock svg { display: block; width: 100%; height: 100%; }
+  .mini { width: 36px; height: 36px; padding: 2px; } .mini .thin { display: none; } .mini .hand { transition-duration: .5s; } .mini .s { transition: transform 1s linear; }
+  .clock .face { fill: #faf8f0; stroke: #d9d5c7; stroke-width: 1; }
+  .clock .ticks { stroke: #16181c; }
+  .clock .hand { fill: #16181c; transform-origin: 50px 50px; transition: transform var(--dur, 1s) cubic-bezier(.45, .05, .25, 1); }
+  .clock .h { transform: rotate(var(--h, 0deg)); } .clock .m { transform: rotate(var(--m, 0deg)); }
+  .clock .s { fill: #c8102e; transform: rotate(var(--s, 0deg)); } .clock .hub { fill: #c8102e; }
+  @media (prefers-reduced-motion: reduce) { .clock .hand { transition: none; } .wrow.new { animation: none; } }
+  .btn { background: var(--accent); color: #fff; font-weight: 650; border-radius: 10px; padding: 10px 14px; } .btn:disabled { opacity: .5; }
+  @media (prefers-color-scheme: dark) { .btn, .opts .days button[aria-pressed="true"] { color: #17132a; } }
 
   footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .skeleton { padding: 40px 16px; text-align: center; color: var(--muted); }
@@ -196,11 +270,15 @@
   <div class="top">
     <span class="badge">RB50</span>
     <span class="title">Fährt sie?</span>
+    <span class="clock mini" id="now" aria-hidden="true"></span>
+    <button class="icon bells" id="bells" aria-label="Meine Glocken">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="body" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>
+    </button>
     <button class="icon" id="refresh" aria-label="Aktualisieren">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
     </button>
   </div>
-  <div class="route">
+  <div class="route board">
     <div class="rdots" aria-hidden="true"><i class="a"></i><i class="ln"></i><i class="b"></i></div>
     <div class="fields">
       <label class="pick"><small>Ab</small><select id="station" aria-label="Abfahrt"><option>Werne a. d. Lippe</option></select></label>

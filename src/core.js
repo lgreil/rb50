@@ -82,7 +82,7 @@ export const fmt = (d) =>
   `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 export const parseLocal = (s) => new Date(s.replace(" ", "T") + ":00Z");
 export const addMin = (d, m) => new Date(d.getTime() + m * 60000);
-const minutes = (a, b) => (b - a) / 60000;
+export const minutes = (a, b) => (b - a) / 60000;
 const iso2wall = (iso) => (iso ? fmt(berlinNow(new Date(iso))) : null);
 const hhmm = (s) => s?.slice(11) ?? null;
 const addTime = (hm, min) => {
@@ -203,13 +203,13 @@ function merge(old, obs, now) {
 
 // ---------------------------------------------------------------- Speicher
 
-async function getMeta(db, key) {
+export async function getMeta(db, key) {
   return (await db.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first())?.value ?? null;
 }
 const setMeta = (db, key, value) =>
   db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, value);
 
-const rowToTrip = (r) => r && { ...r, stops: JSON.parse(r.stops), infos: JSON.parse(r.infos ?? "[]") };
+export const rowToTrip = (r) => r && { ...r, stops: JSON.parse(r.stops), infos: JSON.parse(r.infos ?? "[]") };
 
 /** Abfahrtstafel einer Station abrufen und alle RB50-Fahrten speichern. */
 export async function collect(db, fetchJson, stationId = POLL_STATION, now = berlinNow()) {
@@ -441,7 +441,7 @@ async function conflicts(db, trip, i, line) {
 // ---------------------------------------------------------------- Auswertung einer Fahrt
 
 const sDep = (s) => s.d ?? s.a;
-const late = (s) => Math.max(delayOf(s.d, s.de) ?? delayOf(s.a, s.ae) ?? 0, 0);
+export const late = (s) => Math.max(delayOf(s.d, s.de) ?? delayOf(s.a, s.ae) ?? 0, 0);
 
 /** Endet die Fahrt hinter Halt i vorzeitig, bevor sie Halt j (Standard: Endhalt) erreicht? -> letzter angefahrener Halt */
 export function endsEarly(trip, i, j = trip.stops.length - 1) {
@@ -450,10 +450,16 @@ export function endsEarly(trip, i, j = trip.stops.length - 1) {
 }
 /** Verspätung bei Ankunft am Ziel (Halt j, Standard: letzter Halt der Fahrt). */
 const arrLate = (trip, j = trip.stops.length - 1) => late(trip.stops[j]);
-const arrAt = (trip, j = trip.stops.length - 1) => { const e = trip.stops[j]; return addMin(parseLocal(e.a ?? e.d), late(e)); };
+export const arrAt = (trip, j = trip.stops.length - 1) => { const e = trip.stops[j]; return addMin(parseLocal(e.a ?? e.d), late(e)); };
 /** Gemessene Ankunftsverspätung – nur wenn die Fahrt kurz vor Ankunft noch beobachtet wurde, sonst null. */
 const arrObserved = (trip, seenAt) =>
   seenAt && seenAt >= fmt(addMin(arrAt(trip), -OBSERVED_WINDOW)) ? arrLate(trip) : null;
+/**
+ * Fährt eine Fahrt gar nicht bis zum Ziel (z. B. nur Lünen – Münster: die Auskunft lässt den Rest weg),
+ * wird das Ziel als ausgefallener Halt angehängt -> sie erscheint als "endet in Lünen", nicht als "fährt bis Dortmund"
+ */
+export const withGoal = (t, to) => (t.stops.some((x) => x.id === to.id) ? t
+  : { ...t, stops: [...t.stops, { id: to.id, n: to.name, a: t.stops.at(-1).a ?? t.stops.at(-1).d, c: 1, cAt: null, virt: 1 }] });
 const upstreamCancel = (trip, i) => trip.stops.slice(0, i).find((s) => s.c) ?? null;
 
 /** Gegenzug, der am Startbahnhof kurz vor Abfahrt ankommt (meist dasselbe Fahrzeug). */
@@ -475,7 +481,7 @@ async function inbound(db, trip) {
 const partialKnownAt = (trip, i) =>
   trip.stops.slice(i + 1).filter((x) => x.c && x.cAt).map((x) => x.cAt).sort()[0] ?? null;
 
-function stopOutcome(trip, i, j) {
+export function stopOutcome(trip, i, j) {
   if (trip.stops[i].c || trip.cancelled) return "cancelled";
   return endsEarly(trip, i, j) ? "partial" : "ran";
 }
@@ -771,10 +777,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
   to ??= terminus ?? { id: null, name: DIRS[dir].dest };
   const toEnd = !terminus || to.id === terminus.id;
   const dest = toEnd ? DIRS[dir].dest : to.name;
-  // Fährt eine Fahrt gar nicht bis zum Ziel (z. B. nur Lünen – Münster: die Auskunft lässt den Rest weg),
-  // wird das Ziel als ausgefallener Halt angehängt -> sie erscheint als "endet in Lünen", nicht als "fährt bis Dortmund"
-  const toGoal = (t) => (!terminus || t.stops.some((x) => x.id === to.id) ? t
-    : { ...t, stops: [...t.stops, { id: to.id, n: to.name, a: t.stops.at(-1).a ?? t.stops.at(-1).d, c: 1, cAt: null, virt: 1 }] });
+  const toGoal = (t) => (terminus ? withGoal(t, to) : t);
   const jOf = (t) => (!terminus ? t.stops.length - 1 : t.stops.findIndex((x) => x.id === to.id));
 
   const { results: hist } = await db.prepare(
@@ -950,7 +953,7 @@ export async function status(db, stationId, dir, now = berlinNow(), limit = 8, T
 export async function slotStats(db, stationId, dir) {
   const { results } = await db.prepare(
     `SELECT substr(dep, 12, 5) AS slot, COUNT(*) AS n, SUM(outcome = 'cancelled') AS c,
-            SUM(outcome = 'partial') AS p, AVG(CASE WHEN outcome = 'ran' THEN delay END) AS delay
+            SUM(outcome = 'partial') AS p, AVG(CASE WHEN outcome = 'ran' THEN delay END) AS delay, MAX(dep) AS last
      FROM outcomes WHERE station = ? AND dir = ? GROUP BY slot ORDER BY slot`
   ).bind(stationId ?? POLL_STATION, dir ?? "ms").all();
   return results;

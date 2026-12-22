@@ -31,7 +31,9 @@ env.ASSETS = { fetch: async (req) => {
 } };
 http.createServer(async (req, res) => {
   try {
-    const r = await worker.fetch(new Request("http://localhost:8787" + req.url), env);
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const r = await worker.fetch(new Request("http://localhost:8787" + req.url,
+      { method: req.method, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }), env);
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   } catch (e) { console.error(e); res.writeHead(500); res.end(String(e)); }
