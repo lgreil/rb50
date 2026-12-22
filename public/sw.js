@@ -1,6 +1,6 @@
 // App-Hülle offline verfügbar halten; Live-Daten immer zuerst aus dem Netz,
 // bei fehlender Verbindung der zuletzt gespeicherte Stand.
-const CACHE = "rb50-v13";
+const CACHE = "rb50-v14";
 const SHELL = ["/", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -30,4 +30,22 @@ self.addEventListener("fetch", (e) => {
     if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, res.clone()));
     return res;
   }).catch(() => caches.match(e.request).then((r) => r || caches.match("/"))));
+});
+
+// Glocken: Meldung anzeigen (gleiche Bahn ersetzt die vorige), Antippen öffnet die Strecke
+self.addEventListener("push", (e) => {
+  const m = e.data?.json() ?? { title: "RB50", body: "Neuigkeiten zu deiner Bahn" };
+  e.waitUntil(self.registration.showNotification(m.title, {
+    body: m.body, tag: m.tag, renotify: !!m.tag, icon: "/icons/icon-192.png", lang: "de", data: { url: m.url ?? "/" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url ?? "/", location.origin).href;
+  e.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (!open) return self.clients.openWindow(url);
+    await open.focus().catch(() => {});
+    return open.navigate(url).catch(() => self.clients.openWindow(url));
+  })());
 });

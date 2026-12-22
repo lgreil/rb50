@@ -19,6 +19,7 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 - **Wetter**: Sturm, Schnee/Glätte, Frost, Hitze und Starkregen als Risikofaktor
 - **Selbstkontrolle**: Jede Prognose wird mit dem tatsächlichen Ergebnis abgeglichen; systematische Abweichungen korrigiert die App selbst
 - **Live-Karte** der Strecke in echter Geografie: alle RB50 und Fernzüge mit aktueller Position, farbig nach Verspätung
+- **Glocken**: einzelne Bahnen oder „jede Bahn um 09:55“ markieren und per Push erfahren, wie es steht: Prognose 30 min vorher, dazu jeder Ausfall, Teilausfall und jede geänderte Verspätung (ab 2 h vorher bis zur Ankunft)
 - **Historie „Heute bisher“**: jede Fahrt des Tages mit Ergebnis und der vorherigen Prognose (✓/✗)
 - **Dashboard**: das Wichtige auf einen Blick, Details (Zuglauf, Streckenlage, Wetter, Statistik, Treffsicherheit) per Antippen
 
@@ -32,7 +33,7 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 
 ## API und MCP
 
-Alle Daten der App sind öffentlich und nur lesend abrufbar, ohne Schlüssel.
+Alle Fahrplan- und Prognosedaten der App sind öffentlich und nur lesend abrufbar, ohne Schlüssel.
 
 **MCP** (Streamable HTTP, z. B. für Claude): `https://rb50.ailabortae.workers.dev/mcp`
 
@@ -65,6 +66,8 @@ npx wrangler d1 execute rb50 --remote --file schema.sql
 npx wrangler deploy
 ```
 
+Beim Update einer bestehenden Installation `schema.sql` ebenfalls erneut ausführen: Fehlende Tabellen (z. B. für die Glocken) werden ergänzt, vorhandene Daten bleiben. Die Schlüssel für Web Push erzeugt der Worker beim ersten Gebrauch selbst.
+
 Danach die Worker-URL auf dem Handy öffnen und zum Home-Bildschirm hinzufügen.
 
 ## Entwicklung
@@ -78,6 +81,7 @@ node test/sim.mjs                 # Simulation inkl. Ausfälle, Teilausfälle, W
 node test/live-check.mjs          # aktuelle Auswertung für Werne im Terminal
 node test/onboard-check.mjs       # Weiterverfolgung einer Fahrt, die erst unterwegs vorzeitig endet
 node test/mcp-check.mjs           # MCP-Endpunkt und API prüfen (läuft auch in GitHub Actions)
+node test/push-check.mjs          # Glocken: Verschlüsselung, API und Meldungen (läuft auch in GitHub Actions)
 ```
 
 Modellparameter stehen oben in [`src/core.js`](src/core.js).
@@ -86,4 +90,5 @@ Modellparameter stehen oben in [`src/core.js`](src/core.js).
 
 - Die EFA-Schnittstelle ist öffentlich, aber nicht offiziell dokumentiert.
 - Die Schätzung wird mit der Historie genauer: aussagekräftig nach etwa 2–3 Wochen Laufzeit.
+- Glocken brauchen auf dem iPhone die zum Home-Bildschirm hinzugefügte App (ab iOS 16.4). Geprüft wird alle 5 Minuten. Verschiebt ein Fahrplanwechsel die Abfahrtszeit, muss die Glocke neu gesetzt werden.
 - Die Durchfahrtszeit der Fernzüge an der Station wird aus der Fahrzeit Dortmund–Münster interpoliert.

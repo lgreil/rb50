@@ -153,13 +153,32 @@
   /* Abfahrtsliste */
   .list { padding: 4px 0; }
   .list h2 { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 10px 16px 4px; }
-  .row { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 10px 16px; border-top: 1px solid var(--line); }
-  .list h2 + .row { border-top: 0; }
+  .row { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
+  .rowwrap { display: flex; align-items: center; border-top: 1px solid var(--line); padding-right: 6px; }
+  .list h2 + .rowwrap { border-top: 0; }
   .row .t { font-weight: 750; font-size: 17px; }
   .row .t small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
   .row .info { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .pill { font-weight: 750; font-size: 14px; border-radius: 99px; padding: 3px 9px; min-width: 54px; text-align: center; }
   .pill.good { background: var(--good-bg); } .pill.warn { background: var(--warn-bg); } .pill.bad { background: var(--bad-bg); }
+
+  /* Glocken */
+  .bell { flex: none; width: 48px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--muted); }
+  .bell svg { width: 21px; height: 21px; } .bell small { font-size: 10px; font-weight: 700; line-height: 1; }
+  .bell.on, .bells.on { color: var(--accent); } .bell.on .body, .bells.on .body { fill: currentColor; }
+  .hero .bell { align-self: flex-start; margin: -8px -10px 0 0; } .hero .bell svg { width: 25px; height: 25px; }
+  .opts { display: grid; gap: 8px; margin-top: 10px; }
+  .opt { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; }
+  .opt i { flex: none; width: 18px; height: 18px; border-radius: 99px; border: 2px solid var(--muted); }
+  .opt[aria-checked="true"] { border-color: var(--accent); } .opt[aria-checked="true"] i { border: 6px solid var(--accent); }
+  .opt.busy { opacity: .5; }
+  .opt small, .wrow small { display: block; font-size: 13px; color: var(--muted); }
+  .wrow { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .wrow .t { font-weight: 750; font-size: 17px; } .wrow .more { padding: 10px 0; }
+  .addrow { display: flex; gap: 8px; }
+  .addrow select { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--text); background: var(--card); border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  .btn { background: var(--accent); color: #fff; font-weight: 650; border-radius: 10px; padding: 10px 14px; } .btn:disabled { opacity: .5; }
+  @media (prefers-color-scheme: dark) { .btn { color: #17132a; } }
 
   footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .skeleton { padding: 40px 16px; text-align: center; color: var(--muted); }
@@ -196,6 +215,9 @@
   <div class="top">
     <span class="badge">RB50</span>
     <span class="title">Fährt sie?</span>
+    <button class="icon bells" id="bells" aria-label="Meine Glocken">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="body" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>
+    </button>
     <button class="icon" id="refresh" aria-label="Aktualisieren">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
     </button>

@@ -190,6 +190,126 @@ function historySheet() {
     <p class="note">Prozent = Schätzung der App 30 min vor Abfahrt. ✓ wenn sie richtig lag (ab 60 % = „fährt“). ⏱ = Pünktlich-Prognose (Ankunft max. +30 min).</p>`);
 }
 
+// ---------------------------------------------------------------- Glocken (Push)
+let watches = [];                                      // Glocken dieses Geräts, vom Server
+const pushOk = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const watchOf = (time, date) => watches.find((w) => w.station === data?.station?.id && w.to === data?.to?.id && w.time === time && (!w.date || w.date === date));
+const dayOf = (planned) => planned.slice(0, 10);
+const dayLabel = (date) => date === dayOf(data.now) ? "heute"
+  : new Date(date + "T00:00:00Z").toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" });
+const stName = (id) => shortName(data?.stations?.find((s) => s.id === id)?.name ?? "?");
+const BELL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="body" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>`;
+function bellBtn(d, k) {
+  const w = watchOf(d.time, dayOf(d.planned));
+  const state = !w ? "aus" : w.date ? "nur diese Bahn" : `jede Bahn um ${d.time}`;
+  return `<button class="bell ${w ? "on" : ""}" data-bell="${k}" aria-label="Glocke ${d.time}: ${state}">${BELL}${w && !w.date ? `<small>täglich</small>` : ""}</button>`;
+}
+
+async function pushPost(path, body) {
+  const res = await fetch(`/api/push/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error ?? "Server nicht erreichbar");
+  return out;
+}
+/** Push-Anmeldung dieses Geräts holen oder anlegen. */
+async function subscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  const old = await reg.pushManager.getSubscription();
+  if (old) return old;
+  const { key } = await fetch("/api/push/key").then((r) => r.json());
+  const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+}
+/** Beim Start: Glocken laden; hat der Browser die Push-Adresse erneuert, ziehen sie mit um. */
+async function syncWatches() {
+  const previous = localStorage.getItem("push");
+  if (!pushOk || !previous || Notification.permission !== "granted") return;
+  try {
+    const sub = await subscribe();
+    ({ watches } = await pushPost("watches", { subscription: sub, previous }));
+    localStorage.setItem("push", sub.endpoint);
+    if (data) render();
+  } catch { /* offline: Glocken erscheinen beim nächsten Start */ }
+}
+/** Glocke setzen: mode = once | every | off. Liefert eine Fehlermeldung oder null. */
+async function setWatch(w, mode) {
+  try {
+    // zuerst fragen: iOS erlaubt das nur direkt nach dem Antippen
+    if (mode !== "off" && (await Notification.requestPermission()) !== "granted") {
+      return "Benachrichtigungen sind blockiert. Erlaube sie in den Einstellungen des Browsers bzw. der App.";
+    }
+    const sub = await subscribe();
+    ({ watches } = await pushPost("set", { subscription: sub, station: w.station, to: w.to, time: w.time, date: w.date, mode }));
+    localStorage.setItem("push", sub.endpoint);
+    return null;
+  } catch (e) { return `Hat nicht geklappt: ${e.message}`; }
+}
+const pushHint = () => /iPhone|iPad/.test(navigator.userAgent)
+  ? "Auf dem iPhone gehen Benachrichtigungen nur in der installierten App: Teilen → „Zum Home-Bildschirm“, dann von dort öffnen."
+  : "Dieser Browser unterstützt keine Benachrichtigungen.";
+const BELL_NOTE = `<p class="note">Du bekommst 30 min vorher die Prognose. Ab 2 h vorher meldet sich die App bei Ausfall, Teilausfall oder geänderter Verspätung, und nach der Abfahrt, falls die Bahn vorzeitig endet.</p>`;
+
+function bellSheet(d, error = "") {
+  const date = dayOf(d.planned), w = watchOf(d.time, date);
+  const cur = !w ? "off" : w.date ? "once" : "every";
+  const route = { station: data.station.id, to: data.to.id, time: d.time, date };
+  const opt = (mode, title, sub) => `<button class="opt" role="radio" data-mode="${mode}" aria-checked="${mode === cur}"><i></i><span><b>${title}</b><small>${sub}</small></span></button>`;
+  openSheet(`Glocke für ${d.time}`, !pushOk ? `<p class="note">${pushHint()}</p>` : `
+    <p class="note" style="margin-top:0">${esc(stName(route.station))} → ${esc(stName(route.to))}</p>
+    <div class="opts" role="radiogroup" aria-label="Benachrichtigung">
+      ${opt("once", "Nur diese Bahn", `${dayLabel(date)}, ${d.time} Uhr`)}
+      ${opt("every", `Jede Bahn um ${d.time}`, "an jedem Tag, an dem sie fährt")}
+      ${opt("off", "Aus", "keine Benachrichtigung")}
+    </div>
+    ${error ? `<p class="note bad" role="alert">${esc(error)}</p>` : ""}
+    ${BELL_NOTE}`);
+  $("sheetBody").querySelector(".opts")?.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-mode]");
+    if (!b || $("sheetBody").querySelector(".busy")) return;
+    b.classList.add("busy");
+    const err = await setWatch(route, b.dataset.mode);
+    if (data) render();
+    if (!b.isConnected) return;                        // inzwischen geschlossen oder andere Ansicht
+    if (err) bellSheet(d, err); else closeSheet();
+  });
+}
+
+/** Alle Glocken dieses Geräts, plus „jede Bahn um …“ für Zeiten, die gerade nicht in der Liste stehen */
+async function bellsSheet(error = "") {
+  if (!data) return;
+  const today = dayOf(data.now);
+  const list = watches.filter((w) => !w.date || w.date >= today);
+  const route = { station: data.station.id, to: data.to.id, date: "" };
+  openSheet("Meine Glocken", !pushOk ? `<p class="note">${pushHint()}</p>` : `
+    ${list.length ? list.map((w) => `<div class="wrow"><span class="t num">${esc(w.time)}</span>
+      <span><b>${w.date ? `nur ${dayLabel(w.date)}` : "jeden Tag"}</b><small>${esc(stName(w.station))} → ${esc(stName(w.to))}</small></span>
+      <button class="more" data-del="${watches.indexOf(w)}" aria-label="Glocke ${esc(w.time)} entfernen">Entfernen</button></div>`).join("")
+      : `<p class="note" style="margin-top:0">Noch keine. Tippe bei einer Abfahrt auf die Glocke.</p>`}
+    <div class="sec"><h4>Jede Bahn um … (${esc(stName(route.station))} → ${esc(stName(route.to))})</h4>
+      <div class="addrow"><select id="slotSel" aria-label="Abfahrtszeit"><option value="">Lade …</option></select><button class="btn" id="slotAdd" disabled>Glocke setzen</button></div></div>
+    <p class="note bad" role="alert" id="bellErr">${esc(error)}</p>
+    ${BELL_NOTE}`);
+  if (!pushOk) return;
+  const act = async (btn, w, mode) => {
+    btn.disabled = true;
+    const err = await setWatch(w, mode);
+    if (data) render();
+    if (btn.isConnected) bellsSheet(err ?? "");
+  };
+  $("sheetBody").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => act(b, watches[+b.dataset.del], "off")));
+  const sel = $("slotSel"), add = $("slotAdd");
+  add.addEventListener("click", () => sel.value && act(add, { ...route, time: sel.value }, "every"));
+  // Zeiten aus den letzten 8 Tagen (ältere stammen evtl. aus einem früheren Fahrplan) und der aktuellen Liste
+  const since = new Date(wallMs(data.now) - 8 * 864e5).toISOString().slice(0, 10);
+  const shown = data.departures.map((d) => d.time);
+  const rows = await fetch(`/api/stats?station=${encodeURIComponent(route.station)}&dir=${data.dir}`).then((r) => r.json()).catch(() => []);
+  if (!sel.isConnected) return;
+  const times = [...new Set([...rows.filter((r) => r.last >= since).map((r) => r.slot), ...shown])].sort()
+    .filter((t) => !watches.some((w) => !w.date && w.time === t && w.station === route.station && w.to === route.to));
+  sel.innerHTML = times.map((t) => `<option>${esc(t)}</option>`).join("");
+  add.disabled = !times.length;
+}
+
 // ---------------------------------------------------------------- Dashboard
 function renderControls() {
   const stations = data?.stations ?? [];
@@ -210,6 +330,7 @@ function render(offline = false) {
   if (offline && data) banners.push(`Offline – Stand von ${esc(data.now.slice(11))} Uhr.`);
   if (data?.error) banners.push("Live-Daten gerade nicht abrufbar. Gezeigt wird der letzte Stand.");
   $("banner").innerHTML = banners.map((b) => `<div class="banner">${b}</div>`).join("");
+  $("bells").classList.toggle("on", watches.some((w) => !w.date || (data && w.date >= dayOf(data.now))));
   if (!data) return;
   const deps = data.departures;
   if (!deps.length) { $("content").innerHTML = `<div class="card skeleton">Keine Abfahrten in den nächsten Stunden.</div>`; return; }
@@ -240,6 +361,7 @@ function render(offline = false) {
           <div class="bigtime num">${timeHtml(next)}</div>
           <div class="sub">Gleis ${esc(next.platform ?? "?")}${next.expectedDelay > 0 && next.state !== "cancelled" ? ` · <span class="bad">+${next.expectedDelay} min</span>` : ""}</div>
         </div>
+        ${bellBtn(next, 0)}
       </div>
       ${rings(next)}
       <div class="verdict ${vClass}">${esc(vText)}</div>
@@ -278,11 +400,11 @@ function render(offline = false) {
     <section class="card list">
       <h2>Danach</h2>
       ${rest.map((d, k) => `
-        <button class="row" data-dep="${k + 1}">
+        <div class="rowwrap"><button class="row" data-dep="${k + 1}">
           <span class="t num">${d.state === "cancelled" ? `<s>${d.time}</s>` : realTime(d)}<small>${d.expectedDelay > 0 && d.state !== "cancelled" ? `<span class="bad">+${d.expectedDelay}</span>` : `Gl. ${esc(d.platform ?? "?")}`}</small></span>
           <span class="info">${esc(short(d))}</span>
           <span class="pills"><span class="pill num ${lvl(d.pRun)}">${pct(d.pRun)}%</span>${d.pOnTime != null ? `<small class="num ${lvl(d.pOnTime)}">pünktl. ${pct(d.pOnTime)}%</small>` : ""}</span>
-        </button>`).join("")}
+        </button>${bellBtn(d, k + 1)}</div>`).join("")}
     </section>
     ${historyCard()}`;
   $("footer").textContent = `Stand ${data.now.slice(11)} Uhr · Daten: EFA (VRR), Open-Meteo`;
@@ -430,6 +552,8 @@ $("swap").addEventListener("click", () => { $("swap").classList.toggle("turn"); 
 $("content").addEventListener("click", (e) => {
   const ob = e.target.closest("[data-onboard]");
   if (ob) return onboardSheet(data.onboard[+ob.dataset.onboard]);
+  const bell = e.target.closest("[data-bell]");
+  if (bell) return bellSheet(data.departures[+bell.dataset.bell]);
   const dep = e.target.closest("[data-dep]");
   if (dep) return depSheet(data.departures[+dep.dataset.dep]);
   const s = e.target.closest("[data-sheet]")?.dataset.sheet;
@@ -442,6 +566,7 @@ $("overlay").addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeSheet());
 $("refresh").addEventListener("click", load);
+$("bells").addEventListener("click", () => bellsSheet());
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && load());
 setInterval(() => document.visibilityState === "visible" && !$("overlay").classList.contains("open") && load(), 60_000);
 
@@ -455,3 +580,4 @@ setInterval(() => {
 renderControls();
 load();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+syncWatches();

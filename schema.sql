@@ -61,3 +61,19 @@ CREATE TABLE IF NOT EXISTS predictions (
 );
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+-- Glocken: Geräte mit Push-Anmeldung und die Bahnen, über die sie informiert werden wollen
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY,      -- geheime Push-Adresse des Geräts
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watches (
+  endpoint TEXT NOT NULL,
+  station TEXT NOT NULL,
+  dest TEXT NOT NULL,
+  time TEXT NOT NULL,             -- planmäßige Abfahrt 'HH:MM'
+  date TEXT NOT NULL DEFAULT '',  -- 'YYYY-MM-DD' = nur diese Bahn, '' = jede Bahn um diese Zeit
+  told TEXT,                      -- JSON: zuletzt gemeldeter Stand
+  PRIMARY KEY (endpoint, station, dest, time, date)
+);

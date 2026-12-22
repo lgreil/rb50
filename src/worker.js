@@ -1,8 +1,10 @@
 import { berlinNow, collect, slotStats, status, lineStations, POLL_STATION, fmt, addMin } from "./core.js";
 import { handleMcp, CORS } from "./mcp.js";
+import { handlePush, notifyWatches } from "./push.js";
 
 // Öffentliche EFA-Auskunft (VRR, deutschlandweite DELFI-Daten) und Open-Meteo. Kein Schlüssel nötig.
 const EFA = "https://efa.vrr.de/standard";
+const NOTIFY_CRON = "2-59/5 * * * *"; // wie in wrangler.toml: Glocken prüfen, kurz nach dem Sammeln
 const REFRESH_AFTER_MIN = 1.5; // beim Öffnen frisch abrufen, wenn älter
 
 function jsonFetcher(env) {
@@ -68,12 +70,17 @@ export default {
       const id = line.some((s) => s.id === station) ? station : POLL_STATION;
       return json(await statusFor(id, dir, url.searchParams.get("late"), to));
     }
+    if (url.pathname.startsWith("/api/push/")) return json(...(await handlePush(req, env.DB, url.pathname, now)));
     if (url.pathname === "/api/stats") return json(await slotStats(env.DB, station, dir));
     return env.ASSETS.fetch(req);
   },
 
   // alle 5 Minuten Werne abfragen: dort halten alle RB50-Fahrten, mit komplettem Laufweg
-  async scheduled(_evt, env, ctx) {
+  async scheduled(evt, env, ctx) {
+    if (evt.cron === NOTIFY_CRON) {   // eigener Lauf, damit Sammeln und Verschicken sich die Limits nicht teilen
+      ctx.waitUntil(notifyWatches(env.DB, env.__now?.() ?? berlinNow()).catch((e) => console.error("Glocken:", e.message)));
+      return;
+    }
     ctx.waitUntil(collect(env.DB, jsonFetcher(env), POLL_STATION, berlinNow()).catch((e) => console.error(e.message)));
   },
 };
