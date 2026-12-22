@@ -476,10 +476,43 @@ async function bellsSheet(error = "", added = "") {
 }
 
 // ---------------------------------------------------------------- Dashboard
+let stationList = [];                                  // bleibt beim Streckenwechsel stehen, damit die Auswahl nie leer ist
+const haltName = (s) => s.name.replace(" (Westf)", "").replace(/ Bf$/, "");
 function renderControls() {
-  const stations = data?.stations ?? [];
-  const opts = (sel) => stations.map((s) => `<option value="${esc(s.id)}"${s.id === sel ? " selected" : ""}>${esc(s.name.replace(" (Westf)", ""))}</option>`).join("");
-  if (stations.length) { $("station").innerHTML = opts(station); $("dest").innerHTML = opts(dest); }
+  if (data?.stations?.length) stationList = data.stations;
+  for (const [el, id] of [["station", station], ["dest", dest]]) {
+    const s = stationList.find((x) => x.id === id);
+    if (s) $(el).querySelector("span").textContent = haltName(s);
+  }
+}
+/** Halt wählen: die Strecke als Liste, zwischen Start und Ziel dick gezeichnet. which = station | dest */
+function haltSheet(which) {
+  if (!stationList.length) return;
+  const a = stationList.findIndex((s) => s.id === station), b = stationList.findIndex((s) => s.id === dest);
+  const lo = Math.min(a, b), hi = Math.max(a, b), cur = which === "station" ? a : b;
+  openSheet(which === "station" ? "Abfahrt wählen" : "Ziel wählen", `<div class="board halts">${stationList.map((s, k) => {
+    const on = lo >= 0 && k >= lo && k <= hi, tag = k === a ? "Ab" : k === b ? "Nach" : "";
+    return `<button class="halt ${on ? "on" : ""} ${tag ? "end" : ""} ${k === b ? "to" : ""}" data-halt="${esc(s.id)}"${k === cur ? ' aria-current="true"' : ""}>
+      ${on && k > lo ? `<i class="up"></i>` : ""}${on && k < hi ? `<i class="dn"></i>` : ""}${esc(haltName(s))}${tag ? `<b class="${k === cur ? "" : "other"}">${tag}</b>` : ""}</button>`;
+  }).join("")}</div>`);
+  opener = $(which);
+  const list = $("sheetBody").querySelector(".halts"), items = [...list.children];
+  items[Math.max(cur, 0)].focus({ preventScroll: true });
+  items[Math.max(cur, 0)].scrollIntoView({ block: "nearest" });
+  list.addEventListener("click", (e) => {
+    const v = e.target.closest("[data-halt]")?.dataset.halt;
+    if (!v) return;
+    closeSheet();
+    if (v === (which === "station" ? station : dest)) return;
+    // Gleiche Station auf beiden Seiten -> automatisch tauschen
+    if (which === "station") setRoute(v, v === dest ? station : dest); else setRoute(v === station ? dest : station, v);
+  });
+  list.addEventListener("keydown", (e) => {
+    const k = items.indexOf(document.activeElement), to = { ArrowDown: k + 1, ArrowUp: k - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    items[Math.min(Math.max(to, 0), items.length - 1)].focus();
+  });
 }
 /** Neue Strecke merken und laden. Gleiche Station auf beiden Seiten -> automatisch tauschen. */
 function setRoute(from, to) {
@@ -582,12 +615,14 @@ function render(offline = false) {
 }
 
 // ---------------------------------------------------------------- Detail-Ansichten
+let opener = null;                                     // bekommt nach dem Schließen den Fokus zurück
 function openSheet(title, html) {
+  opener = null;
   $("sheetTitle").textContent = title;
   $("sheetBody").innerHTML = html;
   $("overlay").classList.add("open");
 }
-const closeSheet = () => $("overlay").classList.remove("open");
+const closeSheet = () => { $("overlay").classList.remove("open"); opener?.focus({ preventScroll: true }); opener = null; };
 
 function depSheet(d) {
   const [vClass, vText] = verdict(d);
@@ -717,8 +752,7 @@ function reset() {
   load();
 }
 
-$("station").addEventListener("change", (e) => { const v = e.target.value; setRoute(v, v === dest ? station : dest); });
-$("dest").addEventListener("change", (e) => { const v = e.target.value; setRoute(v === station ? dest : station, v); });
+for (const id of ["station", "dest"]) $(id).addEventListener("click", () => haltSheet(id));
 $("swap").addEventListener("click", () => { $("swap").classList.toggle("turn"); setRoute(dest, station); });
 $("content").addEventListener("click", (e) => {
   const ob = e.target.closest("[data-onboard]");
