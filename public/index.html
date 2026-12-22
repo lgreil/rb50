@@ -48,12 +48,10 @@
   .rdots .b { background: var(--accent); }
   .rdots .ln { flex: 1; width: 0; border-left: 2px dotted color-mix(in srgb, var(--accent) 55%, transparent); margin: 3px 0; }
   .fields { min-width: 0; }
-  .pick { position: relative; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 9px 0; }
+  .pick { position: relative; display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0; padding: 9px 0; }
   .pick + .pick { border-top: 1px solid var(--track); }
   .pick small { flex: none; width: 34px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .pick select { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text);
-    font: inherit; font-size: 17px; font-weight: 750; letter-spacing: -.01em; padding: 0 18px 0 0; text-overflow: ellipsis; cursor: pointer; }
-  .pick option { color: #111318; background: #fff; }
+  .pick span { flex: 1; min-width: 0; font-size: 17px; font-weight: 750; letter-spacing: -.01em; padding-right: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pick::after { content: ""; position: absolute; right: 4px; top: 50%; width: 6px; height: 6px; margin-top: -5px;
     border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
   .swap { width: 40px; height: 40px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent);
@@ -199,6 +197,20 @@
   .board { --card: #123a86; --text: #fff; --muted: #c9d6f2; --line: #ffffff2e; --track: #ffffff33; --accent: #fff;
     --good: #7ee8a2; --good-bg: #7ee8a226; --warn: #ffd34d; --warn-bg: #ffd34d26; --bad: #ffa8a8; --bad-bg: #ffa8a826;
     background: linear-gradient(#123a86, #0d2e6e); color: var(--text); border-radius: 10px; box-shadow: inset 0 0 0 1.5px #ffffff2e; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  /* Haltewahl: die Strecke als Tafel, der gewählte Abschnitt hervorgehoben */
+  .halts { padding: 6px 0; overflow: hidden; }
+  .halt { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 14px 0 46px; font-size: 16px; font-weight: 600; color: var(--muted); transition: background .15s; }
+  .halt:active { background: #ffffff1f; } .halt:focus-visible { outline-offset: -3px; }
+  @media (hover: hover) { .halt:hover { background: #ffffff14; } }
+  .halt::before { content: ""; position: absolute; left: 24px; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ffffff4d; }
+  .halt:first-child::before { top: 50%; } .halt:last-child::before { bottom: 50%; }
+  .halt::after { content: ""; position: absolute; left: 24px; top: 50%; box-sizing: border-box; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 99px; background: #113480; border: 2px solid #c9d6f2; }
+  .halt.on { color: #fff; } .halt.on::after { border-color: #fff; }
+  .halt i { position: absolute; left: 24px; width: 6px; margin-left: -3px; background: #fff; } .halt i.up { top: 0; bottom: 50%; } .halt i.dn { top: 50%; bottom: -1px; }
+  .halt.end { font-weight: 800; } .halt.end::after { width: 20px; height: 20px; margin: -10px 0 0 -10px; border-width: 4px; } .halt.to::after { background: #fff; }
+  .halt b { margin-left: auto; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; background: #fff; color: #123a86; border-radius: 4px; padding: 2px 7px; }
+  .halt b.other { background: none; color: #c9d6f2; box-shadow: inset 0 0 0 1px #ffffff66; }
   .board .verdict { background: #fff; } .board .v-good { color: #15703a; } .board .v-warn { color: #92400e; } .board .v-bad { color: #b3202a; }
   .toward small { color: var(--muted); }
   .wrow.new { animation: appear .4s ease-out; } @keyframes appear { from { opacity: 0; transform: translateY(-6px); } }
@@ -281,8 +293,8 @@
   <div class="route board">
     <div class="rdots" aria-hidden="true"><i class="a"></i><i class="ln"></i><i class="b"></i></div>
     <div class="fields">
-      <label class="pick"><small>Ab</small><select id="station" aria-label="Abfahrt"><option>Werne a. d. Lippe</option></select></label>
-      <label class="pick"><small>Nach</small><select id="dest" aria-label="Ziel"><option>Münster Hbf</option></select></label>
+      <button class="pick" id="station" aria-haspopup="dialog"><small>Ab</small><span>Werne a. d. Lippe</span></button>
+      <button class="pick" id="dest" aria-haspopup="dialog"><small>Nach</small><span>Münster Hbf</span></button>
     </div>
     <button class="swap" id="swap" aria-label="Start und Ziel tauschen" title="Start und Ziel tauschen">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V5l-4 4"/><path d="M16 4v15l4-4"/></svg>
