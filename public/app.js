@@ -193,7 +193,21 @@ function historySheet() {
 // ---------------------------------------------------------------- Glocken (Push)
 let watches = [];                                      // Glocken dieses Geräts, vom Server
 const pushOk = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-const watchOf = (time, date) => watches.find((w) => w.station === data?.station?.id && w.to === data?.to?.id && w.time === time && (!w.date || w.date === date));
+const ALL_DAYS = "0123456", WEEK = [["1", "Mo"], ["2", "Di"], ["3", "Mi"], ["4", "Do"], ["5", "Fr"], ["6", "Sa"], ["0", "So"]];   // 0 = Sonntag
+const weekday = (date) => String(new Date(date + "T00:00:00Z").getUTCDay());
+const sameSlot = (w, time) => w.station === data?.station?.id && w.to === data?.to?.id && w.time === time;
+const seriesOf = (time) => watches.find((w) => sameSlot(w, time) && !w.date);
+const watchOf = (time, date) => watches.find((w) => sameSlot(w, time) && (w.date ? w.date === date : w.days.includes(weekday(date))));
+/** "jeden Tag", "Mo–Fr", "Mo, Mi" */
+function daysLabel(days) {
+  if (days.length === 7) return "jeden Tag";
+  const on = WEEK.map(([d], k) => (days.includes(d) ? k : -1)).filter((k) => k >= 0), first = on[0], last = on.at(-1);
+  return on.length > 2 && last - first === on.length - 1 ? `${WEEK[first][1]}–${WEEK[last][1]}` : on.map((k) => WEEK[k][1]).join(", ");
+}
+const dayChips = (days) => `<div class="chips days" role="group" aria-label="Wochentage">${WEEK.map(([d, n]) =>
+  `<button data-day="${d}" aria-pressed="${days.includes(d)}">${n}</button>`).join("")}</div>`;
+/** Tag an- oder abwählen; der letzte bleibt stehen (zum Abschalten gibt es „Aus“) */
+const toggleDay = (days, d) => (days.includes(d) ? days.replace(d, "") || d : days + d);
 const dayOf = (planned) => planned.slice(0, 10);
 const dayLabel = (date) => date === dayOf(data.now) ? "heute"
   : new Date(date + "T00:00:00Z").toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" });
@@ -201,8 +215,9 @@ const stName = (id) => shortName(data?.stations?.find((s) => s.id === id)?.name 
 const BELL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="body" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>`;
 function bellBtn(d, k) {
   const w = watchOf(d.time, dayOf(d.planned));
-  const state = !w ? "aus" : w.date ? "nur diese Bahn" : `jede Bahn um ${d.time}`;
-  return `<button class="bell ${w ? "on" : ""}" data-bell="${k}" aria-label="Glocke ${d.time}: ${state}">${BELL}${w && !w.date ? `<small>täglich</small>` : ""}</button>`;
+  const state = !w ? "aus" : w.date ? "nur diese Bahn" : `jede Bahn um ${d.time}, ${daysLabel(w.days)}`;
+  const days = !w || w.date ? "" : w.days.length === 7 ? "täglich" : daysLabel(w.days);
+  return `<button class="bell ${w ? "on" : ""}" data-bell="${k}" aria-label="Glocke ${d.time}: ${state}">${BELL}${days ? `<small>${days.length > 7 ? `${w.days.length} Tage` : days}</small>` : ""}</button>`;
 }
 
 async function pushPost(path, body) {
@@ -239,7 +254,7 @@ async function setWatch(w, mode) {
       return "Benachrichtigungen sind blockiert. Erlaube sie in den Einstellungen des Browsers bzw. der App.";
     }
     const sub = await subscribe();
-    ({ watches } = await pushPost("set", { subscription: sub, station: w.station, to: w.to, time: w.time, date: w.date, mode }));
+    ({ watches } = await pushPost("set", { subscription: sub, station: w.station, to: w.to, time: w.time, date: w.date, mode, days: w.days ?? ALL_DAYS }));
     localStorage.setItem("push", sub.endpoint);
     return null;
   } catch (e) { return `Hat nicht geklappt: ${e.message}`; }
@@ -251,27 +266,54 @@ const BELL_NOTE = `<p class="note">Du bekommst 30 min vorher die Prognose. Ab 2 
 
 function bellSheet(d, error = "") {
   const date = dayOf(d.planned), w = watchOf(d.time, date);
-  const cur = !w ? "off" : w.date ? "once" : "every";
+  const cur = !w ? "off" : w.date ? "once" : "every", series = seriesOf(d.time);
   const route = { station: data.station.id, to: data.to.id, time: d.time, date };
   const opt = (mode, title, sub) => `<button class="opt" role="radio" data-mode="${mode}" aria-checked="${mode === cur}"><i></i><span><b>${title}</b><small>${sub}</small></span></button>`;
   openSheet(`Glocke für ${d.time}`, !pushOk ? `<p class="note">${pushHint()}</p>` : `
     <p class="note" style="margin-top:0">${esc(stName(route.station))} → ${esc(stName(route.to))}</p>
     <div class="opts" role="radiogroup" aria-label="Benachrichtigung">
       ${opt("once", "Nur diese Bahn", `${dayLabel(date)}, ${d.time} Uhr`)}
-      ${opt("every", `Jede Bahn um ${d.time}`, "an jedem Tag, an dem sie fährt")}
+      ${opt("every", `Jede Bahn um ${d.time}`, !series || series.days.length === 7 ? "an jedem Tag, an dem sie fährt" : daysLabel(series.days))}
+      ${series ? dayChips(series.days) : ""}
       ${opt("off", "Aus", "keine Benachrichtigung")}
     </div>
     ${error ? `<p class="note bad" role="alert">${esc(error)}</p>` : ""}
     ${BELL_NOTE}`);
   $("sheetBody").querySelector(".opts")?.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-mode]");
+    const b = e.target.closest("[data-mode], [data-day]");
     if (!b || $("sheetBody").querySelector(".busy")) return;
     b.classList.add("busy");
-    const err = await setWatch(route, b.dataset.mode);
+    const { day } = b.dataset, mode = day ? "every" : b.dataset.mode;
+    const days = day ? toggleDay(series.days, day)
+      : cur !== "every" && series ? series.days + weekday(date) : series?.days ?? ALL_DAYS;   // „jede“ schließt diesen Tag ein
+    const err = await setWatch({ ...route, days }, mode);
     if (data) render();
-    if (!b.isConnected) return;                        // inzwischen geschlossen oder andere Ansicht
-    if (err) bellSheet(d, err); else closeSheet();
+    if (!b.isConnected || !$("overlay").classList.contains("open")) return;   // inzwischen geschlossen oder andere Ansicht
+    if (!err && mode !== "every") return closeSheet();
+    bellSheet(d, err ?? "");                           // offen lassen: hier lassen sich Wochentage abwählen
+    $("sheetBody").querySelector(day ? `[data-day="${day}"]` : `[data-mode="${mode}"]`)?.focus({ preventScroll: true });
   });
+}
+
+// Bahnhofsuhr zum Einstellen der Abfahrtszeit. Die Zeiger drehen fortlaufend (Winkel wachsen über 360° hinaus),
+// damit sie immer in Richtung der neuen Zeit laufen.
+const ticks = Array.from({ length: 60 }, (_, k) => {
+  const [y, w] = k % 15 === 0 ? [20, 4.4] : k % 5 === 0 ? [17, 3.2] : [10.5, 1.2];
+  return `<line x1="50" y1="7" x2="50" y2="${y}" stroke-width="${w}" transform="rotate(${k * 6} 50 50)"/>`;
+}).join("");
+const CLOCK = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="face" cx="50" cy="50" r="46.5"/><g class="ticks">${ticks}</g>
+  <path class="hand h" d="M47.2 60 47.6 25h4.8l.4 35z"/><path class="hand m" d="M48 62 48.4 9.5h3.2L52 62z"/>
+  <g class="hand s"><path d="M49.4 64V26h1.2v38z"/><circle cx="50" cy="22" r="4"/></g><circle class="hub" cx="50" cy="50" r="2.6"/></svg>`;
+let clockAt = null, clockTurn = 0;                     // Zeigerstand in Minuten (fortlaufend), Umläufe des roten Zeigers
+const wrap = (min) => ((min % 1440) + 1440) % 1440;
+const hhmm = (min) => [Math.floor(wrap(min) / 60), Math.floor(wrap(min) % 60)].map((x) => String(x).padStart(2, "0")).join(":");
+function setClock(el, time, back = false) {
+  const [h, m] = time.split(":").map(Number), min = h * 60 + m;
+  const step = back ? -wrap(clockAt - min) : wrap(min - clockAt);
+  clockAt += step;
+  if (step) clockTurn += back ? -1 : 1;
+  el.style.setProperty("--dur", `${Math.min(0.9 + Math.abs(step) / 400, 2)}s`);
+  el.style.setProperty("--h", `${clockAt / 2}deg`); el.style.setProperty("--m", `${clockAt * 6}deg`); el.style.setProperty("--s", `${clockTurn * 360}deg`);
 }
 
 /** Alle Glocken dieses Geräts, plus „jede Bahn um …“ für Zeiten, die gerade nicht in der Liste stehen */
@@ -282,11 +324,14 @@ async function bellsSheet(error = "") {
   const route = { station: data.station.id, to: data.to.id, date: "" };
   openSheet("Meine Glocken", !pushOk ? `<p class="note">${pushHint()}</p>` : `
     ${list.length ? list.map((w) => `<div class="wrow"><span class="t num">${esc(w.time)}</span>
-      <span><b>${w.date ? `nur ${dayLabel(w.date)}` : "jeden Tag"}</b><small>${esc(stName(w.station))} → ${esc(stName(w.to))}</small></span>
+      <span><b>${w.date ? `nur ${dayLabel(w.date)}` : daysLabel(w.days)}</b><small>${esc(stName(w.station))} → ${esc(stName(w.to))}</small></span>
       <button class="more" data-del="${watches.indexOf(w)}" aria-label="Glocke ${esc(w.time)} entfernen">Entfernen</button></div>`).join("")
       : `<p class="note" style="margin-top:0">Noch keine. Tippe bei einer Abfahrt auf die Glocke.</p>`}
     <div class="sec"><h4>Jede Bahn um … (${esc(stName(route.station))} → ${esc(stName(route.to))})</h4>
-      <div class="addrow"><select id="slotSel" aria-label="Abfahrtszeit"><option value="">Lade …</option></select><button class="btn" id="slotAdd" disabled>Glocke setzen</button></div></div>
+      <div class="slot"><button class="clock" id="clock" aria-label="Nächste Abfahrtszeit" title="Antippen: nächste Abfahrt" disabled>${CLOCK}</button>
+        <div><div class="step"><button class="icon" id="slotPrev" aria-label="Frühere Abfahrt" disabled>‹</button><select id="slotSel" class="num" aria-label="Abfahrtszeit"><option value="">…</option></select><button class="icon" id="slotNext" aria-label="Spätere Abfahrt" disabled>›</button></div>
+          ${dayChips(ALL_DAYS)}</div></div>
+      <button class="btn wide" id="slotAdd" disabled>Glocke setzen</button></div>
     <p class="note bad" role="alert" id="bellErr">${esc(error)}</p>
     ${BELL_NOTE}`);
   if (!pushOk) return;
@@ -297,8 +342,23 @@ async function bellsSheet(error = "") {
     if (btn.isConnected) bellsSheet(err ?? "");
   };
   $("sheetBody").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => act(b, watches[+b.dataset.del], "off")));
-  const sel = $("slotSel"), add = $("slotAdd");
-  add.addEventListener("click", () => sel.value && act(add, { ...route, time: sel.value }, "every"));
+  const sel = $("slotSel"), add = $("slotAdd"), clock = $("clock"), chips = $("sheetBody").querySelector(".days");
+  let days = ALL_DAYS;
+  chips.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-day]");
+    if (!b) return;
+    days = toggleDay(days, b.dataset.day);
+    chips.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", days.includes(x.dataset.day)));
+  });
+  add.addEventListener("click", () => sel.value && act(add, { ...route, time: sel.value, days }, "every"));
+  // Die Uhr zeigt nur an, was gewählt ist: Auswahl und Knopf gelten sofort, auch während sich die Zeiger drehen
+  clockAt ??= wrap(wallMs(data.now) / 60000);
+  setClock(clock, hhmm(clockAt));
+  const go = (n) => { sel.selectedIndex = (sel.selectedIndex + n + sel.length) % sel.length; setClock(clock, sel.value, n < 0); };
+  clock.addEventListener("click", () => go(1));
+  $("slotNext").addEventListener("click", () => go(1));
+  $("slotPrev").addEventListener("click", () => go(-1));
+  sel.addEventListener("change", () => setClock(clock, sel.value, sel.value < hhmm(clockAt)));
   // Zeiten aus den letzten 8 Tagen (ältere stammen evtl. aus einem früheren Fahrplan) und der aktuellen Liste
   const since = new Date(wallMs(data.now) - 8 * 864e5).toISOString().slice(0, 10);
   const shown = data.departures.map((d) => d.time);
@@ -307,7 +367,11 @@ async function bellsSheet(error = "") {
   const times = [...new Set([...rows.filter((r) => r.last >= since).map((r) => r.slot), ...shown])].sort()
     .filter((t) => !watches.some((w) => !w.date && w.time === t && w.station === route.station && w.to === route.to));
   sel.innerHTML = times.map((t) => `<option>${esc(t)}</option>`).join("");
-  add.disabled = !times.length;
+  if (!times.length) { sel.innerHTML = "<option>–</option>"; sel.disabled = true; return; }
+  for (const b of [add, clock, $("slotPrev"), $("slotNext")]) b.disabled = false;
+  const from = hhmm(clockAt);                          // dort weiter, wo die Zeiger stehen (anfangs: jetzt)
+  sel.value = times.find((t) => t >= from) ?? times[0];
+  requestAnimationFrame(() => requestAnimationFrame(() => setClock(clock, sel.value)));
 }
 
 // ---------------------------------------------------------------- Dashboard

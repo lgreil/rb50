@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS watches (
   dest TEXT NOT NULL,
   time TEXT NOT NULL,             -- planmäßige Abfahrt 'HH:MM'
   date TEXT NOT NULL DEFAULT '',  -- 'YYYY-MM-DD' = nur diese Bahn, '' = jede Bahn um diese Zeit
+  days TEXT NOT NULL DEFAULT '0123456', -- Wochentage für „jede Bahn“, 0 = Sonntag (wie strftime('%w'))
   told TEXT,                      -- JSON: zuletzt gemeldeter Stand
   PRIMARY KEY (endpoint, station, dest, time, date)
 );

@@ -68,16 +68,27 @@ const A = subOf("a"), B = subOf("b"), C = subOf("c");
 assert.equal((await post("set", { subscription: A, ...base, time: "9:55", mode: "every" })).status, 400);
 assert.equal((await post("set", { subscription: A, ...base, to: "x", mode: "every" })).status, 400);
 assert.equal((await post("watches", null)).status, 400);
-assert.deepEqual((await post("set", { subscription: A, ...base, mode: "once" })).watches, [{ station: W, to: MS, time: dep.time, date: base.date }]);
+assert.deepEqual((await post("set", { subscription: A, ...base, mode: "once" })).watches, [{ station: W, to: MS, time: dep.time, date: base.date, days: "0123456" }]);
 assert.deepEqual((await post("set", { subscription: A, ...base, date: "2026-12-04", mode: "every" })).watches.map((w) => w.date), [""], "„jede“ ersetzt „nur diese“");
 await post("set", { subscription: B, ...base, mode: "once" });
 await post("set", { subscription: C, ...base, date: "2026-12-04", mode: "once" });   // erst morgen
 assert.equal((await post("set", { subscription: C, ...base, date: "2026-12-04", mode: "off" })).watches.length, 0);
 assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM push_subs").first()).n, 2, "Gerät ohne Glocken wird vergessen");
 await post("set", { subscription: C, ...base, date: "2026-12-04", mode: "once" });
+// Wochentage: 3.12.2026 ist ein Donnerstag, 5.12. ein Samstag
+const E = subOf("e"), sat = "2026-12-05";
+assert.equal((await post("set", { subscription: E, ...base, mode: "every", days: "7" })).status, 400);
+assert.deepEqual((await post("set", { subscription: E, ...base, mode: "every", days: "54321" })).watches.map((w) => w.days), ["12345"]);
+assert.deepEqual((await post("set", { subscription: E, ...base, date: sat, mode: "once" })).watches.map((w) => w.date), ["", sat], "Samstag einzeln neben Mo–Fr");
+assert.deepEqual((await post("set", { subscription: E, ...base, date: sat, mode: "off" })).watches.map((w) => w.date), [""], "Samstag aus lässt Mo–Fr stehen");
+await post("set", { subscription: E, ...base, date: sat, mode: "once" });
+assert.deepEqual((await post("set", { subscription: E, ...base, mode: "every", days: "123456" })).watches.map((w) => [w.date, w.days]), [["", "123456"]], "Mo–Sa ersetzt den Samstag");
+await post("set", { subscription: E, ...base, mode: "every", days: "12356" });   // ohne Donnerstag: bleibt heute still
 const A2 = subOf("a2");
 assert.equal((await post("watches", { subscription: A2, previous: A.endpoint })).watches.length, 1, "neue Push-Adresse übernimmt die Glocken");
 assert.equal((await post("watches", { subscription: A })).watches.length, 0);
+const F = subOf("f");
+await post("set", { subscription: F, ...base, mode: "every", days: "4" });   // nur donnerstags: meldet sich heute
 
 const pushes = [];
 let answer = () => 201;
@@ -109,14 +120,18 @@ answer = () => 503;
 assert.equal((await tick()).length, 0);
 answer = () => 201;
 await tick();
-assert.deepEqual(pushes.map((p) => p.to).sort(), ["a2", "b"], "nach Störung des Push-Diensts nachgeholt; Glocke für morgen bleibt still");
+assert.deepEqual(pushes.map((p) => p.to).sort(), ["a2", "b", "f"], "nach Störung des Push-Diensts nachgeholt; Glocke für morgen bleibt still");
 assert.match(pushes[0].title, /\+12 min$/); assert.equal(pushes[0].tag, dep.trip);
 assert.equal((await tick()).length, 0, "nichts doppelt");
 
 now = addMin(planned, -28);
 await tick();
-assert.equal(pushes.length, 2); assert.match(pushes[0].body, /Fährt zu \d+ %/);
+assert.equal(pushes.length, 3); assert.match(pushes[0].body, /Fährt zu \d+ %/);
 console.log("Prognose:", pushes[0].title, "|", pushes[0].body.replaceAll("\n", " | "));
+
+await post("set", { subscription: F, ...base, mode: "every", days: "45" });
+assert.equal((await tick()).length, 0, "geänderte Wochentage wiederholen keine Meldung");
+await post("set", { subscription: F, ...base, mode: "off" });
 
 await setStops((l) => l.forEach((s) => { s.c = 1; }));
 answer = (url) => (url.endsWith("/b") ? 410 : 201);

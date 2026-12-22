@@ -86,15 +86,19 @@ async function checkSub(s) {
   return { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth };
 }
 
+const ALL_DAYS = "0123456";   // 0 = Sonntag
+/** Gilt eine Glocke für die Abfahrt an diesem Tag? */
+const covers = (w, date) => (w.date ? w.date === date : w.days.includes(String(parseLocal(`${date} 00:00`).getUTCDay())));
 const listWatches = async (db, endpoint) =>
-  (await db.prepare('SELECT station, dest AS "to", time, date FROM watches WHERE endpoint = ? ORDER BY time, date').bind(endpoint).all()).results;
+  (await db.prepare('SELECT station, dest AS "to", time, date, days FROM watches WHERE endpoint = ? ORDER BY time, date').bind(endpoint).all()).results;
 
 /**
  * Glocken lesen und setzen. Die Push-Adresse des Geräts ist geheim und dient als Ausweis,
  * sie steht deshalb nur im Rumpf, nie in der URL.
  *   GET  /api/push/key                                       -> { key }
  *   POST /api/push/watches { subscription, previous? }       -> { watches }   (previous: alte Adresse, zieht um)
- *   POST /api/push/set { subscription, station, to, time, date, mode: once | every | off } -> { watches }
+ *   POST /api/push/set { subscription, station, to, time, date, mode: once | every | off, days? } -> { watches }
+ *        days: Wochentage für „every“, z. B. "12345" für Mo–Fr (Standard: alle)
  */
 export async function handlePush(req, db, path, now) {
   try {
@@ -114,24 +118,32 @@ export async function handlePush(req, db, path, now) {
       return [{ watches: await listWatches(db, sub.endpoint) }];
     }
 
-    const { station, to, time, date = "", mode } = b;
+    const { station, to, time, date = "", mode, days = ALL_DAYS } = b;
     need(["once", "every", "off"].includes(mode), "Unbekannter Modus");
     need(/^([01]\d|2[0-3]):[0-5]\d$/.test(time), "Ungültige Uhrzeit");
     need(date === "" || /^\d{4}-\d\d-\d\d$/.test(date), "Ungültiges Datum");
     need(mode !== "once" || date >= fmt(addMin(now, -1440)).slice(0, 10), "Ungültiges Datum");
+    need(typeof days === "string" && /^[0-6]{1,7}$/.test(days), "Ungültige Wochentage");
+    const week = [...ALL_DAYS].filter((d) => days.includes(d)).join("");
+    // „nur diese“, „jede“ und „aus“ schließen sich für denselben Tag aus: das Bisherige dazu entfernen.
+    // Eine „jede“-Glocke für andere Wochentage bleibt bestehen.
+    const drop = (await listWatches(db, sub.endpoint)).filter((w) => w.station === station && w.to === to && w.time === time
+      && (mode === "every" ? w.date && covers({ days: week }, w.date) : date ? covers(w, date) : !w.date));
     if (mode !== "off") {
       const line = await lineStations(db);
       need(station !== to && [station, to].every((id) => line.some((s) => s.id === id)), "Unbekannte Haltestelle");
-      const others = (await listWatches(db, sub.endpoint)).filter((w) => !(w.station === station && w.to === to && w.time === time && (mode === "every" || ["", date].includes(w.date))));
+      const others = (await listWatches(db, sub.endpoint)).filter((w) => !(w.station === station && w.to === to && w.time === time
+        && ((mode === "every" && !w.date) || drop.some((x) => x.date === w.date))));
       need(others.length < MAX_WATCHES, `Höchstens ${MAX_WATCHES} Glocken`);
     }
-    // „nur diese“, „jede“ und „aus“ schließen sich aus: erst das Bisherige zu dieser Abfahrt entfernen
     await db.batch([
-      db.prepare("DELETE FROM watches WHERE endpoint = ? AND station = ? AND dest = ? AND time = ? AND (date IN ('', ?) OR ? = 'every')")
-        .bind(sub.endpoint, String(station), String(to), time, date, mode),
+      ...drop.map((w) => db.prepare("DELETE FROM watches WHERE endpoint = ? AND station = ? AND dest = ? AND time = ? AND date = ?")
+        .bind(sub.endpoint, w.station, w.to, w.time, w.date)),
       ...(mode === "off" ? [] : [
         db.prepare("INSERT INTO push_subs(endpoint, p256dh, auth) VALUES (?,?,?) ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth").bind(sub.endpoint, sub.p256dh, sub.auth),
-        db.prepare("INSERT INTO watches(endpoint, station, dest, time, date) VALUES (?,?,?,?,?)").bind(sub.endpoint, station, to, time, mode === "once" ? date : ""),
+        // nur die Tage ändern, den gemeldeten Stand behalten: sonst käme dieselbe Meldung noch einmal
+        db.prepare("INSERT INTO watches(endpoint, station, dest, time, date, days) VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET days = excluded.days")
+          .bind(sub.endpoint, station, to, time, mode === "once" ? date : "", mode === "once" ? ALL_DAYS : week),
       ]),
       db.prepare("DELETE FROM push_subs WHERE endpoint = ? AND endpoint NOT IN (SELECT endpoint FROM watches)").bind(sub.endpoint),
     ]);
@@ -195,7 +207,7 @@ export async function notifyWatches(db, now) {
 
     const hit = mine.find(({ t, i, j }) => {
       const dep = t.stops[i].d, kind = stopOutcome(t, i, j);
-      return dep.slice(11) === w.time && (!w.date || dep.startsWith(w.date)) && minutes(now, parseLocal(dep)) <= WATCH_FROM
+      return dep.slice(11) === w.time && covers(w, dep.slice(0, 10)) && minutes(now, parseLocal(dep)) <= WATCH_FROM
         && (kind === "cancelled" ? parseLocal(dep) >= addMin(now, -30) : arrAt(t, j) >= now);
     });
     if (!hit) continue;

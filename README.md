@@ -19,7 +19,7 @@ Progressive Web App, die für die Regionalbahn **RB50 Dortmund – Lünen – M�
 - **Wetter**: Sturm, Schnee/Glätte, Frost, Hitze und Starkregen als Risikofaktor
 - **Selbstkontrolle**: Jede Prognose wird mit dem tatsächlichen Ergebnis abgeglichen; systematische Abweichungen korrigiert die App selbst
 - **Live-Karte** der Strecke in echter Geografie: alle RB50 und Fernzüge mit aktueller Position, farbig nach Verspätung
-- **Glocken**: einzelne Bahnen oder „jede Bahn um 09:55“ markieren und per Push erfahren, wie es steht: Prognose 30 min vorher, dazu jeder Ausfall, Teilausfall und jede geänderte Verspätung (ab 2 h vorher bis zur Ankunft)
+- **Glocken**: einzelne Bahnen oder „jede Bahn um 09:55“ (auf Wunsch nur an bestimmten Wochentagen) markieren und per Push erfahren, wie es steht: Prognose 30 min vorher, dazu jeder Ausfall, Teilausfall und jede geänderte Verspätung (ab 2 h vorher bis zur Ankunft)
 - **Historie „Heute bisher“**: jede Fahrt des Tages mit Ergebnis und der vorherigen Prognose (✓/✗)
 - **Dashboard**: das Wichtige auf einen Blick, Details (Zuglauf, Streckenlage, Wetter, Statistik, Treffsicherheit) per Antippen
 
