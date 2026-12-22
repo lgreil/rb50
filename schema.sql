@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY,      -- geheime Push-Adresse des Geräts
   p256dh TEXT NOT NULL,
-  auth TEXT NOT NULL
+  auth TEXT NOT NULL,
+  fails INTEGER NOT NULL DEFAULT 0 -- so oft in Folge hat der Push-Dienst abgelehnt
 );
 CREATE TABLE IF NOT EXISTS watches (
   endpoint TEXT NOT NULL,

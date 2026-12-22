@@ -62,6 +62,8 @@ assert.equal(unb64(key).length, 65);
 for (const bad of ["evil.example", "fcm.googleapis.com.evil.example", "push.apple.com@evil.example"]) {
   assert.equal((await post("set", { subscription: subOf("a", bad), ...base, mode: "every" })).status, 400, bad);
 }
+const badKey = { ...subOf("a"), keys: { p256dh: "B" + "A".repeat(86), auth: UA.auth } };
+assert.equal((await post("set", { subscription: badKey, ...base, mode: "every" })).status, 400, "Schlüssel muss auf der Kurve liegen");
 const A = subOf("a"), B = subOf("b"), C = subOf("c");
 assert.equal((await post("set", { subscription: A, ...base, time: "9:55", mode: "every" })).status, 400);
 assert.equal((await post("set", { subscription: A, ...base, to: "x", mode: "every" })).status, 400);
@@ -122,6 +124,19 @@ await tick();
 assert.equal(pushes.length, 1); assert.match(pushes[0].title, /fällt aus$/);
 console.log("Ausfall: ", pushes[0].title, "|", pushes[0].body);
 assert.equal((await post("watches", { subscription: B })).watches.length, 0, "abgemeldetes Gerät entfernt");
+
+// Mehr abgelehnte Geräte, als in einen Lauf passen, dürfen die anderen nicht aussperren
+for (let k = 0; k < 45; k++) await post("set", { subscription: subOf(`x${k}`), ...base, mode: "every" });
+await post("set", { subscription: subOf("d"), ...base, mode: "every" });
+answer = (url) => (/\/x\d+$/.test(url) ? 403 : 201);
+const log = console.error; console.error = () => {};
+const reached = [...await tick(), ...await tick()].map((p) => p.to);
+assert.deepEqual(reached, ["d"], "gültiges Gerät kommt spätestens im zweiten Lauf dran");
+const rejected = async () => (await db.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE endpoint LIKE '%/x%'").first()).n;
+assert.equal(await rejected(), 45, "nicht sofort vergessen");
+for (let k = 0; k < 25; k++) await tick();
+console.error = log;
+assert.equal(await rejected(), 0, "dauerhaft abgelehnte Geräte entfernt");
 
 now = parseLocal("2026-12-06 07:00");
 await tick();

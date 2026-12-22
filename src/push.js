@@ -8,6 +8,7 @@ const DELAY_UP = 5;          // neue Meldung, wenn die Verspätung um so viele M
 const DELAY_DOWN = 3;        // … oder schrumpft (früher als zuletzt gemeldet: sonst verpasst man sie)
 const MAX_WATCHES = 20;      // je Gerät
 const MAX_PUSHES = 40;       // je Lauf (Cloudflare erlaubt im Gratis-Tarif 50 Abrufe), der Rest folgt im nächsten
+const MAX_FAILS = 20;        // so oft in Folge darf der Push-Dienst ablehnen, dann wird das Gerät vergessen
 const SUBJECT = "https://rb50.ailabortae.workers.dev";   // Absender-Kontakt für die Push-Dienste
 // Nur echte Push-Dienste: der Worker soll sich nicht zu beliebigen Adressen schicken lassen
 const PUSH_HOSTS = /^(fcm\.googleapis\.com|([\w-]+\.)*push\.services\.mozilla\.com|([\w-]+\.)*push\.apple\.com|([\w-]+\.)*notify\.windows\.com)$/;
@@ -74,9 +75,13 @@ async function sendPush(sub, msg, keys) {
 class BadRequest extends Error {}
 const need = (ok, text) => { if (!ok) throw new BadRequest(text); };
 
-function checkSub(s) {
+async function checkSub(s) {
   let url, ok = false;
-  try { url = new URL(s.endpoint); ok = unb64(s.keys.p256dh).length === 65 && unb64(s.keys.auth).length === 16; } catch { /* unten */ }
+  try {
+    url = new URL(s.endpoint);
+    await crypto.subtle.importKey("raw", unb64(s.keys.p256dh), EC, false, []);   // wirft, wenn es kein Punkt der Kurve ist
+    ok = unb64(s.keys.auth).length === 16;
+  } catch { /* unten */ }
   need(ok && url.protocol === "https:" && !url.port && PUSH_HOSTS.test(url.hostname) && s.endpoint.length < 1000, "Ungültige Push-Anmeldung");
   return { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth };
 }
@@ -96,7 +101,7 @@ export async function handlePush(req, db, path, now) {
     if (path === "/api/push/key" && req.method === "GET") return [{ key: (await vapid(db)).pub }];
     if (req.method !== "POST" || !["/api/push/watches", "/api/push/set"].includes(path)) return [{ error: "Nicht gefunden" }, 404];
     const b = await req.json().catch(() => null);
-    const sub = checkSub(b?.subscription);
+    const sub = await checkSub(b?.subscription);
     if (path === "/api/push/watches") {
       if (typeof b.previous === "string" && b.previous !== sub.endpoint) {
         await db.batch([
@@ -125,7 +130,7 @@ export async function handlePush(req, db, path, now) {
       db.prepare("DELETE FROM watches WHERE endpoint = ? AND station = ? AND dest = ? AND time = ? AND (date IN ('', ?) OR ? = 'every')")
         .bind(sub.endpoint, String(station), String(to), time, date, mode),
       ...(mode === "off" ? [] : [
-        db.prepare("INSERT OR REPLACE INTO push_subs(endpoint, p256dh, auth) VALUES (?,?,?)").bind(sub.endpoint, sub.p256dh, sub.auth),
+        db.prepare("INSERT INTO push_subs(endpoint, p256dh, auth) VALUES (?,?,?) ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth").bind(sub.endpoint, sub.p256dh, sub.auth),
         db.prepare("INSERT INTO watches(endpoint, station, dest, time, date) VALUES (?,?,?,?,?)").bind(sub.endpoint, station, to, time, mode === "once" ? date : ""),
       ]),
       db.prepare("DELETE FROM push_subs WHERE endpoint = ? AND endpoint NOT IN (SELECT endpoint FROM watches)").bind(sub.endpoint),
@@ -164,8 +169,9 @@ export function decide(prev, cur) {
 
 /** Alle Glocken prüfen und Neuigkeiten verschicken (läuft per Cron kurz nach dem Sammeln). */
 export async function notifyWatches(db, now) {
+  // Geräte, an die das Senden zuletzt scheiterte, kommen zuletzt: sie sollen den anderen keine Plätze nehmen
   const { results: watches } = await db.prepare(
-    "SELECT w.rowid AS id, w.*, s.p256dh, s.auth FROM watches w JOIN push_subs s ON s.endpoint = w.endpoint"
+    "SELECT w.rowid AS id, w.*, s.p256dh, s.auth, s.fails FROM watches w JOIN push_subs s ON s.endpoint = w.endpoint ORDER BY s.fails, w.rowid"
   ).all();
   if (!watches.length) return 0;
   const line = await lineStations(db);
@@ -214,7 +220,15 @@ export async function notifyWatches(db, now) {
       let code = 0;
       try { code = await sendPush(w, msg, keys); } catch (e) { console.error("Push:", e.message); }
       if (code === 404 || code === 410) { dead.add(w.endpoint); continue; }   // Gerät abgemeldet
-      if (code < 200 || code >= 300) { console.error("Push-Dienst antwortet mit", code); continue; }   // nächster Lauf versucht es erneut
+      if (code < 200 || code >= 300) {   // nächster Lauf versucht es erneut
+        console.error("Push-Dienst antwortet mit", code);
+        if (code >= 400 && code < 500 && code !== 429) {   // liegt an der Anmeldung, nicht an einer Störung
+          if (w.fails + 1 >= MAX_FAILS) dead.add(w.endpoint);
+          else writes.push(db.prepare("UPDATE push_subs SET fails = ? WHERE endpoint = ?").bind(w.fails + 1, w.endpoint));
+        }
+        continue;
+      }
+      if (w.fails) writes.push(db.prepare("UPDATE push_subs SET fails = 0 WHERE endpoint = ?").bind(w.endpoint));
     }
     const told = JSON.stringify(next);
     if (told !== w.told) writes.push(db.prepare("UPDATE watches SET told = ? WHERE rowid = ?").bind(told, w.id));
