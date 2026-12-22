@@ -170,7 +170,7 @@ function histRow(h) {
 function historyCard() {
   const h = data.history ?? [];
   if (!h.length) return "";
-  return `<section class="card list">
+  return `<section class="card list poster">
     <h2 style="display:flex;justify-content:space-between">Heute bisher ${h.length > 4 ? `<button class="more" data-sheet="history" style="text-transform:none;letter-spacing:0">Alle ${h.length} ›</button>` : ""}</h2>
     ${h.slice(0, 4).map(histRow).join("")}
   </section>`;
@@ -299,11 +299,25 @@ function bellSheet(d, error = "") {
 // damit sie immer in Richtung der neuen Zeit laufen.
 const ticks = Array.from({ length: 60 }, (_, k) => {
   const [y, w] = k % 15 === 0 ? [20, 4.4] : k % 5 === 0 ? [17, 3.2] : [10.5, 1.2];
-  return `<line x1="50" y1="7" x2="50" y2="${y}" stroke-width="${w}" transform="rotate(${k * 6} 50 50)"/>`;
+  return `<line ${k % 5 ? 'class="thin"' : ""} x1="50" y1="7" x2="50" y2="${y}" stroke-width="${w}" transform="rotate(${k * 6} 50 50)"/>`;
 }).join("");
 const CLOCK = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="face" cx="50" cy="50" r="46.5"/><g class="ticks">${ticks}</g>
   <path class="hand h" d="M47.2 60 47.6 25h4.8l.4 35z"/><path class="hand m" d="M48 62 48.4 9.5h3.2L52 62z"/>
   <g class="hand s"><path d="M49.4 64V26h1.2v38z"/><circle cx="50" cy="22" r="4"/></g><circle class="hub" cx="50" cy="50" r="2.6"/></svg>`;
+/** Kleine Uhr im Kopf: geht wie am Bahnsteig. Der rote Zeiger wartet kurz auf der Zwölf, dann springt der Minutenzeiger. */
+const berlin = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+let nowAt = null, nowTurn = 0;
+function tickNow() {
+  if (document.visibilityState !== "visible") return;
+  const [h, m] = berlin.format(new Date()).split(":").map(Number), sec = new Date().getSeconds(), el = $("now").style;
+  const step = nowAt == null ? h * 60 + m : wrap(h * 60 + m - nowAt);   // fortlaufend, damit kein Zeiger zurückläuft
+  nowAt = (nowAt ?? 0) + step;
+  if (sec < tickNow.sec || step > 1) nowTurn++;
+  tickNow.sec = sec;
+  el.setProperty("--h", `${nowAt / 2}deg`); el.setProperty("--m", `${nowAt * 6}deg`);
+  el.setProperty("--s", `${(nowTurn + Math.min(sec / 58, 1)) * 360}deg`);
+}
+
 let clockAt = null, clockTurn = 0;                     // Zeigerstand in Minuten (fortlaufend), Umläufe des roten Zeigers
 const wrap = (min) => ((min % 1440) + 1440) % 1440;
 const hhmm = (min) => [Math.floor(wrap(min) / 60), Math.floor(wrap(min) % 60)].map((x) => String(x).padStart(2, "0")).join(":");
@@ -348,7 +362,7 @@ async function bellsSheet(error = "", added = "") {
   const list = watches.filter((w) => !w.date || w.date >= today);
   const route = { station: data.station.id, to: data.to.id, date: "" };
   openSheet("Meine Glocken", !pushOk ? `<p class="note">${pushHint()}</p>` : `
-    ${list.length ? `<div class="board">${list.map((w) => `<div class="wrow ${!w.date && w.time === added && sameSlot(w, added) ? "new" : ""}"><span class="t num">${esc(w.time)}</span>
+    ${list.length ? `<div class="board rows">${list.map((w) => `<div class="wrow ${!w.date && w.time === added && sameSlot(w, added) ? "new" : ""}"><span class="t num">${esc(w.time)}</span>
       <span><b>${w.date ? `nur ${dayLabel(w.date)}` : daysLabel(w.days)}</b><small>${esc(stName(w.station))} → ${esc(stName(w.to))}</small></span>
       <button class="more" data-del="${watches.indexOf(w)}" aria-label="Glocke ${esc(w.time)} entfernen">Entfernen</button></div>`).join("")}</div>`
       : `<p class="note" style="margin-top:0">Noch keine. Tippe bei einer Abfahrt auf die Glocke.</p>`}
@@ -415,6 +429,7 @@ function setRoute(from, to) {
   renderControls(); reset();
 }
 
+let shownTime = null;                                  // Zeit auf der Haupttafel: blättert nur um, wenn sie sich ändert
 function render(offline = false) {
   renderControls();
   const banners = [];
@@ -427,7 +442,8 @@ function render(offline = false) {
   if (!deps.length) { $("content").innerHTML = `<div class="card skeleton">Keine Abfahrten in den nächsten Stunden.</div>`; return; }
 
   const [next, ...rest] = deps;
-  const [vClass, vText] = verdict(next);
+  const [vClass, vText] = verdict(next), late = next.expectedDelay > 0 && next.state !== "cancelled";
+  const time = next.state === "cancelled" ? next.time : realTime(next);
   const top = next.reasons.filter((r) => r.level !== "info");
   const b = data.basis;
   const delayed = (data.traffic ?? []).filter((t) => t.cancelled || t.partial || t.delay >= 5)
@@ -445,12 +461,14 @@ function render(offline = false) {
         : `Fährt bis ${esc(o.destination)} · an <b class="num">${esc(o.eta)}</b>${o.etaDelay ? ` <span class="bad">+${o.etaDelay}</span>` : ""}`}</div>
       <div class="ob-sub">${esc(o.position)}${o.endsAt ? ` · an ${esc(o.eta)}` : ` · ${pct(o.pReach)} % kommt durch${o.pOnTime != null ? ` · ${pct(o.pOnTime)} % max. +${o.limit}` : ""}`}</div>
     </button>`).join("")}
-    <section class="card hero">
+    <section class="card board hero">
       <div class="hero-row">
         <div>
           <div class="eyebrow">Nächste Bahn · ${untilText(next)}</div>
-          <div class="bigtime num">${timeHtml(next)}</div>
-          <div class="sub">Gleis ${esc(next.platform ?? "?")}${next.expectedDelay > 0 && next.state !== "cancelled" ? ` · <span class="bad">+${next.expectedDelay} min</span>` : ""}</div>
+          <div class="now"><span class="sr">${next.state === "cancelled" ? "Ausgefallen: " : ""}${time} Uhr</span>
+            <span class="digits ${next.state === "cancelled" ? "out" : ""}" id="heroTime" aria-hidden="true">${flapsHtml(shownTime ?? time)}</span>
+            <span class="plat num"><small>Gleis</small>${esc(next.platform ?? "?")}</span></div>
+          <div class="sub num">${late ? `<s>${next.time}</s> <span class="warn">+${next.expectedDelay} min</span> ` : ""}→ <b>${esc(shortName(next.destination))}</b></div>
         </div>
         ${bellBtn(next, 0)}
       </div>
@@ -488,7 +506,7 @@ function render(offline = false) {
       </button>
     </div>
 
-    <section class="card list">
+    <section class="card board list">
       <h2>Danach</h2>
       ${rest.map((d, k) => `
         <div class="rowwrap"><button class="row" data-dep="${k + 1}">
@@ -498,6 +516,8 @@ function render(offline = false) {
         </button>${bellBtn(d, k + 1)}</div>`).join("")}
     </section>
     ${historyCard()}`;
+  setFlaps($("heroTime"), time);
+  shownTime = time;
   $("footer").textContent = `Stand ${data.now.slice(11)} Uhr · Daten: EFA (VRR), Open-Meteo`;
 }
 
@@ -670,5 +690,8 @@ setInterval(() => {
 
 renderControls();
 load();
+$("now").innerHTML = CLOCK;
+tickNow();
+setInterval(tickNow, 1000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 syncWatches();
