@@ -100,18 +100,18 @@ function trainFrac(tr, fracOf, now) {
 const delayLvl = (t) => (t.partial || t.delay >= 10 ? "bad" : t.delay >= 3 ? "warn" : "good");
 const MAJOR = /^(Dortmund Hbf|Lünen Hbf|Davensberg|Münster \(Westf\) Hbf)$/;
 
-// Modellzüge, Fahrtrichtung rechts, Mitte bei 0/0: blau-grüner Triebwagen der eurobahn für die RB50, alte Lok der Baureihe 103 für ICE/IC
+// Modellzüge, Fahrtrichtung rechts, Mitte bei 0/0: Triebwagen der eurobahn (türkis/silber) für die RB50, ICE mit rotem Streifen für den Fernverkehr
 const wheels = (...xs) => xs.map((x) => `<circle cx="${x}" cy="6" r="2" fill="#2b2a28"/>`).join("");
 const TRAIN = {
-  rb: `<path d="M-13-7.4h9v1.6h-9zM4-7.4h9v1.6H4z" fill="#8d8f92"/><path d="M-23 5V2.6q.8-5.4 4.6-7.8Q-17-6-15-6h30q2 0 3.4.8Q22.200-2.800 23 2.600V5z" fill="#1b62a8"/>
-    <path d="M-23 2.200h46V5h-46z" fill="#74b72b"/><path d="M-15.500-4.200h31v4h-31z" fill="#1c2733"/>
-    <path d="M17.200-4.200q2.900 1.500 3.900 4.200h-3.900zM-17.200-4.200q-2.900 1.500-3.900 4.200h3.900z" fill="#1c2733"/>
-    <path d="M-9.500-4.600h4.600V4h-4.600zM4.900-4.600h4.600V4H4.900z" fill="#74b72b"/><path d="M-8.700-3.600h3v3h-3zM5.700-3.600h3v3h-3z" fill="#dfeaf0"/>
-    <circle cx="21" cy="1.600" r=".9" fill="#fff3c4"/>${wheels(-17, -12.5, 12.5, 17)}`,
-  fv: `<path d="M-9-7l4-3.5h7M9-7l-4-3.5" fill="none" stroke="#5c5952" stroke-width="1"/><path d="M-15-7h30v1.5h-30z" fill="#8d8a83"/>
-    <path d="M-23 5q0-6 5-10 1-.9 3-.9h30q2 0 3 .9 5 4 5 10z" fill="#f0e4c4"/><path d="M-23 5q0-2.6 1-4.6h44q1 2 1 4.6z" fill="#8c1f2f"/>
-    <path d="M15.6-4h1.8q2.4 1.7 3.4 3.8h-5.2zM-15.6-4h-1.8q-2.4 1.7-3.4 3.8h5.2z" fill="#3b4a55"/><path d="M-11-3.4H11v1H-11zM-11-1.6H11v1H-11z" fill="#c9bb95"/>
-    <circle cx="20.8" cy="2.6" r="1" fill="#ffe08a"/>${wheels(-16, -11.5, -7, 7, 11.5, 16)}`,
+  rb: `<path d="M-11-7.500h8v1.500h-8zM3-7.500h8v1.500H3z" fill="#4a5157"/><path d="M-23 4.600V2q.6-5.500 4-7.600 1.400-.7 3-.7h32q1.600 0 3 .7Q22.400-3.500 23 2v2.600z" fill="#bfc5ca"/>
+    <path d="M10.500-6.300h2.600L11.300 4H8.700zM-13.100-6.300h2.600L-8.700 4h-2.600z" fill="#fff"/><path d="M-12-3.900h24v3.500h-24z" fill="#27313a"/>
+    <path d="M13.800-6.300H16q1.600 0 3 .7Q22.400-3.500 23 2v2H12zM-13.800-6.300H-16q-1.600 0-3 .7Q-22.400-3.500-23 2v2h11z" fill="#14a3ab"/>
+    <path d="M18.200-5q3 1.600 3.900 5l-2.300-.4zM-18.200-5q-3 1.600-3.900 5l2.300-.4zM14.900-4.200h2l.9 3.800h-3.600zM-14.900-4.200h-2l-.9 3.800h3.600z" fill="#27313a"/>
+    <path d="M-6.700-4.900h3.400v8h-3.400zM3.300-4.900h3.400v8H3.300z" fill="#14a3ab"/><path d="M-6-3.900h2v3h-2zM4-3.900h2v3H4z" fill="#27313a"/>
+    <path d="M-23 3.100h46v1.700h-46z" fill="#3f484f"/><circle cx="21.900" cy="1.700" r=".8" fill="#fff"/>${wheels(-17, -12.500, 12.500, 17)}`,
+  fv: `<path d="M-23 4.600V-6.300H5q9 0 14.500 5.200Q23 1.800 23 3.400q0 1.200-1.500 1.200z" fill="#fbfbfa" stroke="#8b9298" stroke-width=".7"/><path d="M-22.600 3.500h45.100q-.2.900-1.200.9h-43.900z" fill="#b4babf"/>
+    <path d="M-22.600.8h43.500q1.100.9 1.500 1.700h-45z" fill="#e2231a"/><path d="M-20.500-4H-1.500v3.100h-19zM3-4h4.500l1.600 3.100H3z" fill="#39434c"/>
+    <path d="M9.300-5.700q5.200 1 8.700 4.300l-4.300-.5q-1.600-2.400-4.400-3.800z" fill="#27313a"/><path d="M-.6-5V3.200M2-5V3.200" stroke="#9aa1a7" stroke-width=".5"/>${wheels(-18, -13.500, 7.500, 12)}`,
 };
 const trainArt = (kind, dir = "ms") => `<svg class="train" viewBox="-24 -11 48 20" aria-hidden="true"><g${dir === "do" ? ' transform="scale(-1 1)"' : ""}>${TRAIN[kind]}</g></svg>`;
 const kindOf = (name) => (/^RB/.test(name) ? "rb" : "fv");
