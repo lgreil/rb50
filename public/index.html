@@ -127,19 +127,24 @@
   .map-head { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
   .legend { font-size: 11px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
   .lg { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-left: 6px; }
-  .lg.good { background: var(--good); } .lg.warn { background: var(--warn); } .lg.fv { background: var(--muted); border-radius: 2px; }
+  .lg.good { background: var(--good); } .lg.warn { background: var(--warn); }
+  .train { width: 48px; height: 20px; overflow: visible; vertical-align: -5px; }
+  .legend .train { width: 26px; height: 11px; margin-left: 6px; } td .train { width: 38px; height: 16px; margin-left: 4px; vertical-align: -3px; }
+  /* Wie eine alte gedruckte Streckenkarte: Papier, Gleissignatur, dunkle Tinte */
+  .paper { --paper: #f7f0dd; --ink: #2f2c25; --muted: #665f4e; background: var(--paper); }
+  .card.paper, #bigmap { box-shadow: inset 0 0 0 1px #8a7f641f, inset 0 0 0 4px var(--paper), inset 0 0 0 5px #8a7f6459, var(--shadow); }
+  #bigmap { border-radius: 8px; padding: 10px 8px; }
+  @media (prefers-color-scheme: dark) { .paper { --paper: #24211a; --ink: #e9dfc6; --muted: #b3a98f; } }
   .map { width: 100%; height: auto; display: block; overflow: visible; }
-  .map .rail { fill: none; stroke: var(--track); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-  .map .st { fill: var(--card); stroke: var(--muted); stroke-width: 1.6; }
-  .map .st.me { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
-  .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; }
+  .map .rail { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
+  .map .rail.ties { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 6 6; }
+  .map .st { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
+  .map .st.me { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
+  .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
   .map .lbl.me { fill: var(--accent); font-weight: 800; }
   .map .lbl.n { font-size: 9px; }
-  .map .tr circle:not(.halo), .map .tr rect { stroke: var(--card); stroke-width: 2; }
-  .map .tr.good circle:not(.halo) { fill: var(--good); } .map .tr.warn circle:not(.halo) { fill: var(--warn); } .map .tr.bad circle:not(.halo) { fill: var(--bad); }
-  .map .tr.fv rect { fill: var(--muted); }
-  .map .tr .arr { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .map .tr .tag { font-size: 9.5px; font-weight: 800; fill: var(--text); }
+  .map .good .sig { fill: var(--good); } .map .warn .sig { fill: var(--warn); } .map .bad .sig { fill: var(--bad); }
+  .map .tr .tag { font-size: 9.5px; font-weight: 800; fill: var(--paper); }
   .map .tr .halo { fill: none; stroke: var(--accent); stroke-width: 2.5; animation: halo 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
   @keyframes halo { 0% { opacity: .9; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.5); } }
   .map .tr { transition: transform 1s linear; }
@@ -156,7 +161,7 @@
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .tile { background: var(--card); border-radius: 8px; box-shadow: var(--shadow); padding: 11px 12px; min-height: 76px; display: flex; flex-direction: column; min-width: 0; }
   .tile .k { font-size: 12px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
-  .tile .k::after { content: "›"; }
+  .tile .k::after { content: "›"; } .tile .k .train { margin: -2px 8px -2px auto; }
   .tile .v { font-size: 20px; font-weight: 780; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

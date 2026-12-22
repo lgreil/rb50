@@ -100,6 +100,20 @@ function trainFrac(tr, fracOf, now) {
 const delayLvl = (t) => (t.partial || t.delay >= 10 ? "bad" : t.delay >= 3 ? "warn" : "good");
 const MAJOR = /^(Dortmund Hbf|Lünen Hbf|Davensberg|Münster \(Westf\) Hbf)$/;
 
+// Modellzüge in alten Bundesbahn-Farben, Fahrtrichtung rechts, Mitte bei 0/0: roter Schienenbus für die RB50, Lok der Baureihe 103 für ICE/IC
+const wheels = (...xs) => xs.map((x) => `<circle cx="${x}" cy="6" r="2" fill="#2b2a28"/>`).join("");
+const panes = (from, n, step, w) => Array.from({ length: n }, (_, k) => `<rect x="${from + k * step}" y="-3.6" width="${w}" height="3.6" rx=".6" fill="#dfeaf0"/>`).join("");
+const TRAIN = {
+  rb: `<path d="M-19-7h38l1.5 2h-41z" fill="#8d8a83"/><path d="M-22 5v-7q0-3 3-3h38q3 0 3 3v7z" fill="#a8232c"/><path d="M-22 1.4h44v1.2h-44z" fill="#f0e4c4"/>
+    ${panes(-19.5, 7, 4.8, 3.6)}<path d="M15-3.6h3.6q1.9 0 1.9 1.9V0H15z" fill="#dfeaf0"/><circle cx="20.6" cy="3.6" r="1" fill="#ffe08a"/>${wheels(-15, -9.5, 9.5, 15)}`,
+  fv: `<path d="M-9-7l4-3.5h7M9-7l-4-3.5" fill="none" stroke="#5c5952" stroke-width="1"/><path d="M-15-7h30v1.5h-30z" fill="#8d8a83"/>
+    <path d="M-23 5q0-6 5-10 1-.9 3-.9h30q2 0 3 .9 5 4 5 10z" fill="#f0e4c4"/><path d="M-23 5q0-2.6 1-4.6h44q1 2 1 4.6z" fill="#8c1f2f"/>
+    <path d="M15.6-4h1.8q2.4 1.7 3.4 3.8h-5.2zM-15.6-4h-1.8q-2.4 1.7-3.4 3.8h5.2z" fill="#3b4a55"/><path d="M-11-3.4H11v1H-11zM-11-1.6H11v1H-11z" fill="#c9bb95"/>
+    <circle cx="20.8" cy="2.6" r="1" fill="#ffe08a"/>${wheels(-16, -11.5, -7, 7, 11.5, 16)}`,
+};
+const trainArt = (kind, dir = "ms") => `<svg class="train" viewBox="-24 -11 48 20" aria-hidden="true"><g${dir === "do" ? ' transform="scale(-1 1)"' : ""}>${TRAIN[kind]}</g></svg>`;
+const kindOf = (name) => (/^RB/.test(name) ? "rb" : "fv");
+
 function mapSvg(W, H, big = false) {
   const line = (data.stations ?? []).filter((s) => s.lat != null);
   if (line.length < 2) return "";
@@ -107,42 +121,45 @@ function mapSvg(W, H, big = false) {
   const fracOf = Object.fromEntries(line.map((s) => [s.id, s.frac]));
   const pts = line.map((s) => P(s.lat, s.lon));
   const now = nowWall();
-  const labels = line.map((s, k) => {
-    const show = MAJOR.test(s.name) || s.id === data.station?.id || s.id === data.to?.id;
-    if (!show) return "";
-    const [x, y] = pts[k];
-    const up = k % 2 === 0;
-    const name = s.name.replace(" (Westf) Hbf", "").replace(" Hbf", "").replace(" Bf", "").replace(" a. d. Lippe", "");
-    return `<text x="${x}" y="${y + (up ? -12 : 20)}" text-anchor="middle" class="${s.id === data.station?.id || s.id === data.to?.id ? "lbl me" : "lbl"}">${esc(name)}</text>`;
-  }).join("");
+  const seen = [];                                     // wo Züge stehen, damit die Ortsnamen ausweichen
   const trains = (data.map?.trains ?? []).map((t) => {
     const pos = trainFrac(t, fracOf, now);
     if (!pos) return "";
     const [lat, lon] = fracToLatLon(line, pos.f);
     let [x, y] = P(lat, lon);
-    y += t.dir === "ms" ? -9 : 9;
-    const lv = t.kind === "fv" ? "fv" : delayLvl(t);
-    const tag = t.kind === "fv" ? esc(t.train.split(" ")[0]) : t.delay ? `+${t.delay}` : "";
-    const arrow = t.dir === "ms" ? "M-3,-3 L2,0 L-3,3" : "M3,-3 L-2,0 L3,3";
-    return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})" class="tr ${lv}${t.mine ? " mine" : ""}">
+    const up = t.dir === "ms";
+    seen.push([x, up]);
+    y += up ? -9 : 9;
+    const lv = t.delay == null ? "" : delayLvl(t), tag = t.delay ? `+${t.delay}` : "", w = 7 + tag.length * 5.5;
+    return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})" class="tr ${lv}">
       ${t.mine ? `<circle r="12" class="halo"/>` : ""}
-      ${t.kind === "fv" ? `<rect x="-9" y="-5" width="18" height="10" rx="3"/>` : `<circle r="${big ? 8 : 7}"/><path d="${arrow}" class="arr"/>`}
-      ${tag ? `<text y="${t.dir === "ms" ? -11 : 17}" text-anchor="middle" class="tag">${tag}</text>` : ""}
+      <g transform="scale(${up ? "" : "-"}${big ? 0.66 : 0.6} ${big ? 0.66 : 0.6})">${TRAIN[t.kind === "fv" ? "fv" : "rb"]}</g>
+      <g transform="translate(0 ${up ? -12.5 : 12.5})">${tag ? `<rect x="${-w / 2}" y="-5.5" width="${w}" height="11" rx="2" class="sig"/><text y="3.4" text-anchor="middle" class="tag">${tag}</text>`
+        : lv ? `<circle r="2.6" class="sig"/>` : ""}</g>
     </g>`;
+  }).join("");
+  const labels = line.map((s, k) => {
+    const show = MAJOR.test(s.name) || s.id === data.station?.id || s.id === data.to?.id;
+    if (!show) return "";
+    const [x, y] = pts[k];
+    const near = (side) => seen.some(([tx, tUp]) => tUp === side && Math.abs(tx - x) < 34);
+    const up = near(k % 2 === 0) && !near(k % 2 !== 0) ? k % 2 !== 0 : k % 2 === 0;
+    const name = s.name.replace(" (Westf) Hbf", "").replace(" Hbf", "").replace(" Bf", "").replace(" a. d. Lippe", "");
+    return `<text x="${x}" y="${y + (up ? -12 : 20)}" text-anchor="middle" class="${s.id === data.station?.id || s.id === data.to?.id ? "lbl me" : "lbl"}">${esc(name)}</text>`;
   }).join("");
   const me = line.findIndex((s) => s.id === data.station?.id), goal = line.findIndex((s) => s.id === data.to?.id);
   return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Live-Karte der Strecke">
-    <polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="rail"/>
+    ${["rail", "rail ties"].map((c) => `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="${c}"/>`).join("")}
     ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : k === goal ? 4.5 : 3.2}" class="${k === me || k === goal ? "st me" : "st"}"/>`).join("")}
     ${labels}${trains}
-    <text x="${W - 4}" y="${H - 4}" text-anchor="end" class="lbl n">Norden →</text>
+    <text x="6" y="${H - 6}" class="lbl n">Norden →</text>
   </svg>`;
 }
 function mapCard() {
   if (!(data.stations ?? []).some((s) => s.lat != null)) return "";
   const n = (data.map?.trains ?? []).length;
-  return `<button class="card mapcard" data-sheet="line">
-    <div class="map-head"><span class="eyebrow">Live-Karte</span><span class="legend"><i class="lg good"></i>pünktlich <i class="lg warn"></i>verspätet <i class="lg fv"></i>ICE/IC</span></div>
+  return `<button class="card mapcard paper" data-sheet="line">
+    <div class="map-head"><span class="eyebrow">Live-Karte</span><span class="legend"><i class="lg good"></i>pünktlich <i class="lg warn"></i>verspätet ${trainArt("fv")}ICE/IC</span></div>
     <div id="mapbox">${mapSvg(360, 138)}</div>
     ${n ? "" : `<div class="note" style="margin:0 0 4px">Gerade keine Züge auf der Strecke.</div>`}
   </button>`;
@@ -490,7 +507,7 @@ function render(offline = false) {
         <span class="s">ausgefallen · 14 Tage: ${b.last14.n ? pct(b.last14.c / b.last14.n) + " %" : "–"}</span>
       </button>
       <button class="tile" data-sheet="line">
-        <span class="k">Strecke</span>
+        <span class="k">Strecke${trainArt(delayed.length ? kindOf(delayed[0].train) : "rb", delayed[0]?.dir)}</span>
         <span class="v ${delayed.length ? "warn" : "good"}">${delayed.length ? esc(delayed[0].train) : "frei"}</span>
         <span class="s">${delayed.length ? (delayed[0].cancelled ? "fällt aus" : delayed[0].partial ? "endet vorzeitig" : `+${delayed[0].delay} min`) + (delayed.length > 1 ? ` · ${delayed.length - 1} weitere` : "") : "alle Züge pünktlich"}</span>
       </button>
@@ -595,9 +612,9 @@ async function todaySheet() {
 function lineSheet() {
   const t = (data.traffic ?? []).slice().sort((a, b) => (b.cancelled + b.partial) - (a.cancelled + a.partial) || b.delay - a.delay);
   openSheet("Strecke Dortmund – Münster", `
-    <div id="bigmap">${mapSvg(400, 150, true)}</div>
+    <div id="bigmap" class="paper">${mapSvg(400, 150, true)}</div>
     <p class="note">Alle Züge, die gerade auf der teils eingleisigen Strecke unterwegs sind. Verspätete Züge können deine Bahn an Kreuzungen aufhalten.</p>
-    ${t.length ? `<table>${t.map((x) => `<tr><td><b>${esc(x.train)}</b><br><span class="muted" style="font-size:12px">${x.dir === "ms" ? "→ Münster" : "→ Dortmund"} · ${esc(x.at)}</span></td>
+    ${t.length ? `<table>${t.map((x) => `<tr><td><b>${esc(x.train)}</b> ${trainArt(kindOf(x.train), x.dir)}<br><span class="muted" style="font-size:12px">${x.dir === "ms" ? "→ Münster" : "→ Dortmund"} · ${esc(x.at)}</span></td>
       <td class="r num ${x.cancelled || x.partial ? "bad" : x.delay >= 5 ? "warn" : "good"}" style="font-weight:700">${x.cancelled ? "fällt aus" : x.partial ? "endet vorzeitig" : x.delay ? `+${x.delay} min` : "pünktlich"}</td></tr>`).join("")}</table>`
       : `<p class="note">Gerade keine Züge erfasst.</p>`}`);
 }
