@@ -130,10 +130,28 @@ const sheep = (x, y, flip = 1) => `<g transform="translate(${x} ${y}) scale(${fl
   <path d="M-4-2.300q-2-1.200-.7-2.900.2-2 2.200-1.700 1.300-1.500 2.700-.3 1.900-.9 2.700.7 1.900.6 1.200 2.400.2 1.900-1.700 1.900-1.200 1-2.500.2-1.300.8-2.400 0-1 .4-1.500-.3z"/><path d="M4-6.200q1.800-.8 2.900.8.900 1.500-.2 1.900-1.700.3-2.700-.9z" class="dark"/></g>`;
 const tree = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 0v-5" class="fine"/><path d="M-3.600-4.500q-2.200-2 0-4 0-3.300 3.400-3.300 3.500-.2 3.700 3.200 2.300 2 0 4.100-3.500 1.600-7.100 0z"/></g>`;
 const farm = `<path d="M-11 0v-6h22v6z"/><path d="M-13-6l4-7.500H9L13-6z"/><path d="M-2.500 0v-4.500h5V0M-8-4.200h2.500v2H-8zM5.500-4.200H8v2H5.500zM-9.500-8.500h19M-8.500-11h17" class="fine"/>`;
-const GRASS = [[0.29, 0.2], [0.4, 0.16], [0.43, 0.42], [0.62, 0.2], [0.72, 0.32], [0.27, 0.93], [0.44, 0.93], [0.5, 0.86], [0.7, 0.86], [0.71, 0.97], [0.84, 0.95]];
+const GRASS = [[0.41, 0.14], [0.43, 0.42], [0.62, 0.2], [0.72, 0.32], [0.44, 0.93], [0.5, 0.86], [0.7, 0.86], [0.71, 0.97], [0.84, 0.95]];
 const meadow = (W, H) => `<g class="land">${GRASS.map(([x, y]) => `<path d="M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}m-2.500-2.500 1 2.500M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}v-3.500M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}m2.500-2.500-1 2.500" class="fine"/>`).join("")}
   <g transform="translate(${W * 0.52} ${H * 0.36})">${farm}${tree(-18, 0)}${tree(17.500, 1)}${sheep(29, 3)}</g>
   <g transform="translate(${W * 0.77} ${H * 0.93})">${sheep(-7, 0)}${sheep(8, 2, -1)}</g></g>`;
+// Hinter Werne beginnt das Ruhrgebiet: erst Zechenhäuser, dann Förderturm und Fabrik, zuletzt dicht gedrängt Dortmund
+const terrace = (n) => Array.from({ length: n }, (_, k) => `<path d="M${k * 7} 0v-5.500l3.500-3.500 3.500 3.500V0z"/><path d="M${k * 7 + 5}-7.500v-2.500M${k * 7 + 2.600} 0v-3h1.800v3" class="fine"/>`).join("");
+const smoke = (x, y) => `<path d="M${x} ${y}q-2.500-1.500-.5-3t-.5-3q-2-1.200 0-2.600" class="fine"/>`;
+const pit = `<path d="M5 0v-6.500l4-2.500v2.500l4-2.500v2.500l4-2.500V0z"/><path d="M-9 0-1.500-17M7 0 1.500-17M-3 0v-17M3 0v-17M-3-4h6M-3-8.500h6M-3-13h6M-3 0l6-4M3-4l-6-4.500M-3-8.500l6-4.500" class="fine"/>
+  <path d="M-4.500-17h9v1.500h-9z"/><circle cx="-2" cy="-19.500" r="2.500"/><circle cx="2.800" cy="-19.500" r="2.500"/>`;
+const works = `<path d="M8 0l.7-14h2L11.400 0zM13 0l.6-11h1.900l.6 11z"/><path d="M-13 0v-6l5-3.500V-6l5-3.500V-6l5-3.500V-6h5V0z"/><path d="M-11-3h3M-6-3h3M-1-3h3" class="fine"/>${smoke(9.700, -14.500)}`;
+const furnace = `<path d="M-15 0v-15q2.200-3 4.400 0V0zM-10 0v-15q2.200-3 4.400 0V0z"/><path d="M-4 0l1-9-1.500-6 2-7h5l2 7L3-9l1 9z"/><path d="M-2-22v-4h4v4M2-24.500h4.500L9 0M-12.800-17v-3h11M-4.500-15h8.500M-3-9h6" class="fine"/><path d="M11 0l.8-25h2l.8 25z"/>${smoke(12.800, -25.500)}`;
+/** Häuserblöcke [x, Breite, Höhe] mit Fensterreihen */
+const blocks = (list) => list.map(([x, w, h]) => `<path d="M${x} 0v-${h}h${w}V0z"/><path d="${Array.from({ length: Math.floor((h - 2) / 3.500) }, (_, k) => `M${x + 1.500}-${h - 2.500 - k * 3.500}h${w - 3}`).join("")}" class="fine" stroke-dasharray="1.200 1"/>`).join("");
+const florian = `<path d="M-1.200 0l.7-36h1L1.200 0z"/><path d="M-4.500-33h9l-1.700-4h-5.600z"/><path d="M0-37v-8" class="fine"/>`;
+const ruhr = (W, H) => `<defs><radialGradient id="soot"><stop offset="0" stop-color="var(--ink)" stop-opacity=".2"/><stop offset=".5" stop-color="var(--ink)" stop-opacity=".09"/><stop offset="1" stop-color="var(--ink)" stop-opacity="0"/></radialGradient></defs>
+  <circle cx="${W * 0.05}" cy="${H * 0.75}" r="${W * 0.36}" fill="url(#soot)"/>
+  <g class="land"><g transform="translate(${W * 0.35} ${H * 0.36})">${terrace(2)}${tree(19, 1)}</g>
+    <g transform="translate(${W * 0.26} ${H * 0.23})">${pit}</g>
+    <g transform="translate(${W * 0.155} ${H * 0.17})">${works}</g>
+    <g transform="translate(${W * 0.255} ${H - 8})">${terrace(3)}</g></g>
+  <g transform="translate(${W * 0.205} ${H - 8})">${furnace}</g>
+  <g transform="translate(${W * 0.11} ${H - 8})">${blocks([[-40, 7, 15], [-34, 8, 22], [-18, 8, 27], [10, 8, 23], [17, 7, 17]])}<g transform="translate(-25 0)">${florian}</g></g>`;
 const compass = `<circle r="11.500" class="fine"/><circle r="9.700" class="fine"/><path d="M0-9l2 7-2 2-2-2zM0 9l2-7-2-2-2 2zM-9 0l7-2 2 2-2 2z"/><path d="M15.500 0 1.800-2.400 0 0l1.800 2.400z" class="north"/><text x="22" y="3.600" text-anchor="middle" class="lbl">N</text>`;
 
 function mapSvg(W, H, big = false) {
@@ -171,7 +189,7 @@ function mapSvg(W, H, big = false) {
   }).join("");
   const me = line.findIndex((s) => s.id === data.station?.id), goal = line.findIndex((s) => s.id === data.to?.id);
   return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Live-Karte der Strecke">
-    <g class="sketch"><g transform="translate(${big ? 44 : 40} ${H - 8})">${SKETCH.dortmund}</g>
+    <g class="sketch">${ruhr(W, H)}<g transform="translate(${W * 0.11} ${H - 8})">${SKETCH.dortmund}</g>
       <g transform="translate(${W - 40} ${(pts.at(-1)[1] - 40).toFixed(1)})">${SKETCH.muenster}</g>
       <g transform="translate(${W * 0.6} ${H - 18})">${compass}</g></g>
     <g class="sketch">${meadow(W, H)}</g>

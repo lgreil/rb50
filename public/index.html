@@ -133,13 +133,13 @@
   /* Wie eine alte gedruckte Streckenkarte: Papier, Gleissignatur, dunkle Tinte */
   .paper { --paper: #f7f0dd; --ink: #2f2c25; --muted: #665f4e; background: var(--paper); }
   .card.paper, #bigmap { box-shadow: inset 0 0 0 1px #8a7f641f, inset 0 0 0 4px var(--paper), inset 0 0 0 5px #8a7f6459, var(--shadow); }
-  #bigmap { border-radius: 8px; padding: 10px 8px; }
+  .paper { overflow: hidden; } #bigmap { border-radius: 8px; padding: 10px 8px; }
   @media (prefers-color-scheme: dark) { .paper { --paper: #24211a; --ink: #e9dfc6; --muted: #b3a98f; } }
   .map { width: 100%; height: auto; display: block; overflow: visible; }
   .map .rail { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
   .map .rail.ties { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 6 6; }
-  .sketch path { fill: var(--paper); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; stroke-linecap: round; } .sketch { opacity: .8; }
-  .sketch .fine { fill: none; stroke: var(--ink); stroke-width: .5; } .sketch .land { opacity: .75; } .sketch .dark { fill: var(--ink); } .sketch .gold { fill: #e0a800; } .sketch .north { fill: #b3202a; }
+  .sketch path, .sketch circle[cx] { fill: var(--paper); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; stroke-linecap: round; } .sketch { opacity: .8; }
+  .sketch .fine { fill: none; stroke: var(--ink); stroke-width: .5; } .sketch .land { opacity: .75; } .sketch circle[fill] { fill: url(#soot); stroke: none; } .sketch .dark { fill: var(--ink); } .sketch .gold { fill: #e0a800; } .sketch .north { fill: #b3202a; }
   .map .st { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
   .map .st.me { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
   .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
