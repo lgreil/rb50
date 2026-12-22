@@ -127,7 +127,7 @@
   .lg { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-left: 6px; }
   .lg.good { background: var(--good); } .lg.warn { background: var(--warn); }
   .train { width: 48px; height: 20px; overflow: visible; vertical-align: -5px; }
-  td .train { width: 38px; height: 16px; margin-left: 4px; vertical-align: -3px; }
+  .legend .train { width: 26px; height: 11px; margin-left: 6px; } td .train { width: 38px; height: 16px; margin-left: 4px; vertical-align: -3px; }
   /* Wie eine alte gedruckte Streckenkarte: Papier, Gleissignatur, dunkle Tinte */
   .paper { --paper: #f7f0dd; --ink: #2f2c25; --muted: #665f4e; background: var(--paper); }
   .card.paper, #bigmap { box-shadow: inset 0 0 0 1px #8a7f641f, inset 0 0 0 4px var(--paper), inset 0 0 0 5px #8a7f6459, var(--shadow); }
@@ -136,8 +136,8 @@
   .map { width: 100%; height: auto; display: block; overflow: visible; }
   .map .rail { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
   .map .rail.ties { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 6 6; }
-  .sketch path { fill: var(--paper); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; stroke-linecap: round; } .sketch { opacity: .8; }
-  .sketch .fine { fill: none; stroke: var(--ink); stroke-width: .5; } .sketch .gold { fill: #e0a800; }
+  .sketch path, .sketch circle[cx] { fill: var(--paper); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; stroke-linecap: round; } .sketch { opacity: .8; }
+  .sketch .fine { fill: none; stroke: var(--ink); stroke-width: .5; } .sketch .land { opacity: .75; } .sketch circle[fill] { fill: url(#soot); stroke: none; } .sketch .dark { fill: var(--ink); } .sketch .gold { fill: #e0a800; } .sketch .north { fill: #b3202a; }
   .map .st { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
   .map .st.me { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
   .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
@@ -160,7 +160,7 @@
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .tile { background: var(--card); border-radius: 8px; box-shadow: var(--shadow); padding: 11px 12px; min-height: 76px; display: flex; flex-direction: column; min-width: 0; }
   .tile .k { font-size: 12px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
-  .tile .k::after { content: "›"; }
+  .tile .k::after { content: "›"; } .tile .k .train { margin: -2px 8px -2px auto; }
   .tile .v { font-size: 20px; font-weight: 780; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -237,6 +237,7 @@
   /* Bahnhofsuhr: Zifferblatt bleibt auch im Dunkeln hell, wie am Bahnsteig */
   .clock { flex: none; width: 104px; height: 104px; border-radius: 99px; background: #23262b; padding: 5px; box-shadow: 0 2px 6px #0003, inset 0 0 0 1px #4a4f57; }
   .clock svg { display: block; width: 100%; height: 100%; }
+  .mini { width: 36px; height: 36px; padding: 2px; } .mini .thin { display: none; } .mini .hand { transition-duration: .5s; } .mini .s { transition: transform 1s linear; }
   .clock .face { fill: #faf8f0; stroke: #d9d5c7; stroke-width: 1; }
   .clock .ticks { stroke: #16181c; }
   .clock .hand { fill: #16181c; transform-origin: 50px 50px; transition: transform var(--dur, 1s) cubic-bezier(.45, .05, .25, 1); }
@@ -273,7 +274,7 @@
   td { padding: 6px 0; border-top: 1px solid var(--line); } td.r { text-align: right; color: var(--muted); }
   td.r.good { color: var(--good); } td.r.warn { color: var(--warn); } td.r.bad { color: var(--bad); }
   .bar { height: 6px; background: var(--track); border-radius: 9px; overflow: hidden; } .bar i { display: block; height: 100%; }
-  .note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .note { font-size: 13px; color: var(--muted); margin: 8px 0 0; } .note.bad { color: var(--bad); } .note.warn { color: var(--warn); }
 </style>
 </head>
 <body>
@@ -281,6 +282,7 @@
   <div class="top">
     <span class="badge">RB50</span>
     <span class="title">Fährt sie?</span>
+    <span class="clock mini" id="now" aria-hidden="true"></span>
     <button class="icon bells" id="bells" aria-label="Meine Glocken">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="body" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>
     </button>
