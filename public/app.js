@@ -116,7 +116,7 @@ const TRAIN = {
 const trainArt = (kind, dir = "ms") => `<svg class="train" viewBox="-24 -11 48 20" aria-hidden="true"><g${dir === "do" ? ' transform="scale(-1 1)"' : ""}>${TRAIN[kind]}</g></svg>`;
 const kindOf = (name) => (/^RB/.test(name) ? "rb" : "fv");
 
-// Zeichnungen wie auf einer gedruckten Karte, Fußpunkt bei 0/0: Dortmunder U, Prinzipalmarkt mit Lambertikirche, Windrose
+// Zeichnungen wie auf einer gedruckten Karte, Fußpunkt bei 0/0: Dortmunder U, Prinzipalmarkt mit Lambertikirche
 const gable = (x) => `<path d="M${x} 0v-13h1.500v-3h1.500v-3h1.500v-3h3v3h1.500v3h1.500v3h1.500v13z"/><path d="M${x + 2} 0v-3.500q1.700-2 3.400 0V0M${x + 6.600} 0v-3.500q1.700-2 3.400 0V0M${x + 3.500}-8v-3M${x + 6}-8v-3M${x + 8.500}-8v-3M${x + 6}-15v-2.500" class="fine"/>`;
 const SKETCH = {
   dortmund: `<path d="M-24 0v-11h13V0zM11 0v-14h13V0z"/><path d="M-11 0v-25h22V0zM-8-25v-6H8v6zM-5.500-31v-3.500h11v3.500z"/>
@@ -125,35 +125,6 @@ const SKETCH = {
   muenster: `<path d="M9.500 0v-29h10V0z"/><path d="M9.500-29l5-17 5 17zM8.500-29v-4l1.200-2 1.200 2v4zM18.100-29v-4l1.200-2 1.200 2v4z"/><path d="M14.500-46v-3M13.300-48h2.400M12-25v5.500M14.500-25v5.500M17-25v5.500M14.500-40v8" class="fine"/>
     ${gable(-25)}${gable(-13)}${gable(-1)}`,
 };
-// Land dazwischen: Bauernhof, Schafe, Grasbüschel. Orte als Anteil der Kartenfläche, abseits von Gleis und Ortsnamen
-const sheep = (x, y, flip = 1) => `<g transform="translate(${x} ${y}) scale(${flip} 1)"><path d="M-3-2.500V0M-1.200-2.200V0M1.500-2.200V0M3-2.500V0" class="fine"/>
-  <path d="M-4-2.300q-2-1.200-.7-2.900.2-2 2.200-1.700 1.300-1.500 2.700-.3 1.900-.9 2.700.7 1.900.6 1.200 2.400.2 1.900-1.700 1.900-1.200 1-2.500.2-1.300.8-2.400 0-1 .4-1.500-.3z"/><path d="M4-6.200q1.800-.8 2.900.8.900 1.500-.2 1.900-1.700.3-2.700-.9z" class="dark"/></g>`;
-const tree = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 0v-5" class="fine"/><path d="M-3.600-4.500q-2.200-2 0-4 0-3.300 3.400-3.300 3.500-.2 3.700 3.200 2.300 2 0 4.100-3.500 1.600-7.100 0z"/></g>`;
-const farm = `<path d="M-11 0v-6h22v6z"/><path d="M-13-6l4-7.500H9L13-6z"/><path d="M-2.500 0v-4.500h5V0M-8-4.200h2.500v2H-8zM5.500-4.200H8v2H5.500zM-9.500-8.500h19M-8.500-11h17" class="fine"/>`;
-const GRASS = [[0.41, 0.14], [0.43, 0.42], [0.62, 0.2], [0.72, 0.32], [0.44, 0.93], [0.5, 0.86], [0.7, 0.86], [0.71, 0.97], [0.84, 0.95]];
-const meadow = (W, H) => `<g class="land">${GRASS.map(([x, y]) => `<path d="M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}m-2.500-2.500 1 2.500M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}v-3.500M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}m2.500-2.500-1 2.500" class="fine"/>`).join("")}
-  <g transform="translate(${W * 0.52} ${H * 0.36})">${farm}${tree(-18, 0)}${tree(17.500, 1)}${sheep(29, 3)}</g>
-  <g transform="translate(${W * 0.77} ${H * 0.93})">${sheep(-7, 0)}${sheep(8, 2, -1)}</g></g>`;
-// Hinter Werne beginnt das Ruhrgebiet: erst Zechenhäuser, dann Förderturm und Fabrik, zuletzt dicht gedrängt Dortmund
-const terrace = (n) => Array.from({ length: n }, (_, k) => `<path d="M${k * 7} 0v-5.500l3.500-3.500 3.500 3.500V0z"/><path d="M${k * 7 + 5}-7.500v-2.500M${k * 7 + 2.600} 0v-3h1.800v3" class="fine"/>`).join("");
-const smoke = (x, y) => `<path d="M${x} ${y}q-2.500-1.500-.5-3t-.5-3q-2-1.200 0-2.600" class="fine"/>`;
-const pit = `<path d="M5 0v-6.500l4-2.500v2.500l4-2.500v2.500l4-2.500V0z"/><path d="M-9 0-1.500-17M7 0 1.500-17M-3 0v-17M3 0v-17M-3-4h6M-3-8.500h6M-3-13h6M-3 0l6-4M3-4l-6-4.500M-3-8.500l6-4.500" class="fine"/>
-  <path d="M-4.500-17h9v1.500h-9z"/><circle cx="-2" cy="-19.500" r="2.500"/><circle cx="2.800" cy="-19.500" r="2.500"/>`;
-const works = `<path d="M8 0l.7-14h2L11.400 0zM13 0l.6-11h1.900l.6 11z"/><path d="M-13 0v-6l5-3.500V-6l5-3.500V-6l5-3.500V-6h5V0z"/><path d="M-11-3h3M-6-3h3M-1-3h3" class="fine"/>${smoke(9.700, -14.500)}`;
-const furnace = `<path d="M-15 0v-15q2.200-3 4.400 0V0zM-10 0v-15q2.200-3 4.400 0V0z"/><path d="M-4 0l1-9-1.500-6 2-7h5l2 7L3-9l1 9z"/><path d="M-2-22v-4h4v4M2-24.500h4.500L9 0M-12.800-17v-3h11M-4.500-15h8.500M-3-9h6" class="fine"/><path d="M11 0l.8-25h2l.8 25z"/>${smoke(12.800, -25.500)}`;
-/** Häuserblöcke [x, Breite, Höhe] mit Fensterreihen */
-const blocks = (list) => list.map(([x, w, h]) => `<path d="M${x} 0v-${h}h${w}V0z"/><path d="${Array.from({ length: Math.floor((h - 2) / 3.500) }, (_, k) => `M${x + 1.500}-${h - 2.500 - k * 3.500}h${w - 3}`).join("")}" class="fine" stroke-dasharray="1.200 1"/>`).join("");
-const florian = `<path d="M-1.200 0l.7-36h1L1.200 0z"/><path d="M-4.500-33h9l-1.700-4h-5.600z"/><path d="M0-37v-8" class="fine"/>`;
-const ruhr = (W, H) => `<defs><radialGradient id="soot"><stop offset="0" stop-color="var(--ink)" stop-opacity=".2"/><stop offset=".5" stop-color="var(--ink)" stop-opacity=".09"/><stop offset="1" stop-color="var(--ink)" stop-opacity="0"/></radialGradient></defs>
-  <circle cx="${W * 0.05}" cy="${H * 0.75}" r="${W * 0.36}" fill="url(#soot)"/>
-  <g class="land"><g transform="translate(${W * 0.35} ${H * 0.36})">${terrace(2)}${tree(19, 1)}</g>
-    <g transform="translate(${W * 0.26} ${H * 0.23})">${pit}</g>
-    <g transform="translate(${W * 0.155} ${H * 0.17})">${works}</g>
-    <g transform="translate(${W * 0.255} ${H - 8})">${terrace(3)}</g></g>
-  <g transform="translate(${W * 0.205} ${H - 8})">${furnace}</g>
-  <g transform="translate(${W * 0.11} ${H - 8})">${blocks([[-40, 7, 15], [-34, 8, 22], [-18, 8, 27], [10, 8, 23], [17, 7, 17]])}<g transform="translate(-25 0)">${florian}</g></g>`;
-const compass = `<circle r="11.500" class="fine"/><circle r="9.700" class="fine"/><path d="M0-9l2 7-2 2-2-2zM0 9l2-7-2-2-2 2zM-9 0l7-2 2 2-2 2z"/><path d="M15.500 0 1.800-2.400 0 0l1.800 2.400z" class="north"/><text x="22" y="3.600" text-anchor="middle" class="lbl">N</text>`;
-
 function mapSvg(W, H, big = false) {
   const line = (data.stations ?? []).filter((s) => s.lat != null);
   if (line.length < 2) return "";
@@ -189,10 +160,8 @@ function mapSvg(W, H, big = false) {
   }).join("");
   const me = line.findIndex((s) => s.id === data.station?.id), goal = line.findIndex((s) => s.id === data.to?.id);
   return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Live-Karte der Strecke">
-    <g class="sketch">${ruhr(W, H)}<g transform="translate(${W * 0.11} ${H - 8})">${SKETCH.dortmund}</g>
-      <g transform="translate(${W - 40} ${(pts.at(-1)[1] - 40).toFixed(1)})">${SKETCH.muenster}</g>
-      <g transform="translate(${W * 0.6} ${H - 18})">${compass}</g></g>
-    <g class="sketch">${meadow(W, H)}</g>
+    <g class="sketch"><g transform="translate(${W * 0.11} ${H - 8})">${SKETCH.dortmund}</g>
+      <g transform="translate(${W - 40} ${(pts.at(-1)[1] - 40).toFixed(1)})">${SKETCH.muenster}</g></g>
     ${["rail", "rail ties"].map((c) => `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="${c}"/>`).join("")}
     ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : k === goal ? 4.5 : 3.2}" class="${k === me || k === goal ? "st me" : "st"}"/>`).join("")}
     ${labels}${trains}
@@ -202,7 +171,7 @@ function mapCard() {
   if (!(data.stations ?? []).some((s) => s.lat != null)) return "";
   const n = (data.map?.trains ?? []).length;
   return `<button class="card mapcard paper" data-sheet="line">
-    <div class="map-head"><span class="eyebrow">Live-Karte</span><span class="legend"><i class="lg good"></i>pünktlich <i class="lg warn"></i>verspätet ${trainArt("fv")}ICE/IC</span></div>
+    <div class="map-head"><span class="eyebrow">Live-Karte</span><span class="legend"><i class="lg good"></i>pünktlich <i class="lg warn"></i>verspätet</span></div>
     <div id="mapbox">${mapSvg(360, 138)}</div>
     ${n ? "" : `<div class="note" style="margin:0 0 4px">Gerade keine Züge auf der Strecke.</div>`}
   </button>`;
@@ -280,20 +249,29 @@ function bellBtn(d, k) {
   return `<button class="bell ${w ? "on" : ""}" data-bell="${k}" aria-label="Glocke ${d.time}: ${state}">${BELL}${days ? `<small>${days.length > 7 ? `${w.days.length} Tage` : days}</small>` : ""}</button>`;
 }
 
+/** Manche Browser antworten bei Push nie: nach ms Millisekunden mit einer Meldung aufgeben, statt ewig zu warten */
+const within = (ms, text, promise) => {
+  let timer;
+  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error(text)), ms); })]).finally(() => clearTimeout(timer));
+};
 async function pushPost(path, body) {
-  const res = await fetch(`/api/push/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(`/api/push/${path}`, { signal: AbortSignal.timeout(15000), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(out.error ?? "Server nicht erreichbar");
   return out;
 }
 /** Push-Anmeldung dieses Geräts holen oder anlegen. */
 async function subscribe() {
-  const reg = await navigator.serviceWorker.ready;
+  const notReady = "Die App ist noch nicht bereit. Lade die Seite neu und versuche es noch einmal.";
+  // erneut anmelden: ist das beim Start gescheitert, würde „ready“ nie fertig
+  const reg = await within(10000, notReady, navigator.serviceWorker.register("/sw.js")
+    .then(() => navigator.serviceWorker.ready, () => { throw new Error(notReady); }));
   const old = await reg.pushManager.getSubscription();
   if (old) return old;
-  const { key } = await fetch("/api/push/key").then((r) => r.json());
+  const { key } = await fetch("/api/push/key", { signal: AbortSignal.timeout(15000) }).then((r) => r.json());
   const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  return within(20000, "Der Push-Dienst des Browsers antwortet nicht. Versuche es später oder in einem anderen Browser.",
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }));
 }
 /** Beim Start: Glocken laden; hat der Browser die Push-Adresse erneuert, ziehen sie mit um. */
 async function syncWatches() {
@@ -306,12 +284,17 @@ async function syncWatches() {
     if (data) render();
   } catch { /* offline: Glocken erscheinen beim nächsten Start */ }
 }
+const ASK_HINT = "Erlaube Benachrichtigungen im Browser. Siehst du keine Frage, tippe auf das Symbol neben der Adresse.";
 /** Glocke setzen: mode = once | every | off. Liefert eine Fehlermeldung oder null. */
 async function setWatch(w, mode) {
   try {
-    // zuerst fragen: iOS erlaubt das nur direkt nach dem Antippen
-    if (mode !== "off" && (await Notification.requestPermission()) !== "granted") {
-      return "Benachrichtigungen sind blockiert. Erlaube sie in den Einstellungen des Browsers bzw. der App.";
+    if (mode !== "off") {
+      // Chrome und Edge zeigen die Frage oft nur als kleines Symbol neben der Adresse: darauf hinweisen
+      const hint = setTimeout(() => { const el = $("bellErr"); if (el) el.textContent = ASK_HINT; }, 1500);
+      // zuerst fragen: iOS erlaubt das nur direkt nach dem Antippen
+      const answer = await within(45000, `Keine Antwort auf die Frage nach Benachrichtigungen. ${ASK_HINT}`, Notification.requestPermission())
+        .finally(() => clearTimeout(hint));
+      if (answer !== "granted") return "Benachrichtigungen sind blockiert. Erlaube sie in den Einstellungen des Browsers bzw. der App.";
     }
     const sub = await subscribe();
     ({ watches } = await pushPost("set", { subscription: sub, station: w.station, to: w.to, time: w.time, date: w.date, mode, days: w.days ?? ALL_DAYS }));
@@ -337,7 +320,7 @@ function bellSheet(d, error = "") {
       ${series ? dayChips(series.days) : ""}
       ${opt("off", "Aus", "keine Benachrichtigung")}
     </div>
-    ${error ? `<p class="note bad" role="alert">${esc(error)}</p>` : ""}
+    <p class="note bad" role="alert" id="bellErr">${esc(error)}</p>
     ${BELL_NOTE}`);
   $("sheetBody").querySelector(".opts")?.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-mode], [data-day]");
@@ -364,20 +347,6 @@ const ticks = Array.from({ length: 60 }, (_, k) => {
 const CLOCK = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="face" cx="50" cy="50" r="46.5"/><g class="ticks">${ticks}</g>
   <path class="hand h" d="M47.2 60 47.6 25h4.8l.4 35z"/><path class="hand m" d="M48 62 48.4 9.5h3.2L52 62z"/>
   <g class="hand s"><path d="M49.4 64V26h1.2v38z"/><circle cx="50" cy="22" r="4"/></g><circle class="hub" cx="50" cy="50" r="2.6"/></svg>`;
-/** Kleine Uhr im Kopf: geht wie am Bahnsteig. Der rote Zeiger wartet kurz auf der Zwölf, dann springt der Minutenzeiger. */
-const berlin = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-let nowAt = null, nowTurn = 0;
-function tickNow() {
-  if (document.visibilityState !== "visible") return;
-  const [h, m] = berlin.format(new Date()).split(":").map(Number), sec = new Date().getSeconds(), el = $("now").style;
-  const step = nowAt == null ? h * 60 + m : wrap(h * 60 + m - nowAt);   // fortlaufend, damit kein Zeiger zurückläuft
-  nowAt = (nowAt ?? 0) + step;
-  if (sec < tickNow.sec || step > 1) nowTurn++;
-  tickNow.sec = sec;
-  el.setProperty("--h", `${nowAt / 2}deg`); el.setProperty("--m", `${nowAt * 6}deg`);
-  el.setProperty("--s", `${(nowTurn + Math.min(sec / 58, 1)) * 360}deg`);
-}
-
 let clockAt = null, clockTurn = 0;                     // Zeigerstand in Minuten (fortlaufend), Umläufe des roten Zeigers
 const wrap = (min) => ((min % 1440) + 1440) % 1440;
 const hhmm = (min) => [Math.floor(wrap(min) / 60), Math.floor(wrap(min) % 60)].map((x) => String(x).padStart(2, "0")).join(":");
@@ -583,7 +552,7 @@ function render(offline = false) {
         <span class="s">ausgefallen · 14 Tage: ${b.last14.n ? pct(b.last14.c / b.last14.n) + " %" : "–"}</span>
       </button>
       <button class="tile" data-sheet="line">
-        <span class="k">Strecke${trainArt(delayed.length ? kindOf(delayed[0].train) : "rb", delayed[0]?.dir)}</span>
+        <span class="k">Strecke</span>
         <span class="v ${delayed.length ? "warn" : "good"}">${delayed.length ? esc(delayed[0].train) : "frei"}</span>
         <span class="s">${delayed.length ? (delayed[0].cancelled ? "fällt aus" : delayed[0].partial ? "endet vorzeitig" : `+${delayed[0].delay} min`) + (delayed.length > 1 ? ` · ${delayed.length - 1} weitere` : "") : "alle Züge pünktlich"}</span>
       </button>
@@ -784,8 +753,5 @@ setInterval(() => {
 
 renderControls();
 load();
-$("now").innerHTML = CLOCK;
-tickNow();
-setInterval(tickNow, 1000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});   // nächster Versuch beim Setzen einer Glocke
 syncWatches();
