@@ -138,11 +138,12 @@
   .map { width: 100%; height: auto; display: block; overflow: visible; }
   .map .rail { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
   .map .rail.ties { stroke: var(--paper); stroke-width: 2; stroke-dasharray: 6 6; }
+  .sketch path { fill: var(--paper); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; stroke-linecap: round; } .sketch { opacity: .8; }
+  .sketch .fine { fill: none; stroke: var(--ink); stroke-width: .5; } .sketch .gold { fill: #e0a800; } .sketch .north { fill: #b3202a; }
   .map .st { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
   .map .st.me { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
   .map .lbl { font-size: 10px; fill: var(--muted); font-weight: 600; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
   .map .lbl.me { fill: var(--accent); font-weight: 800; }
-  .map .lbl.n { font-size: 9px; }
   .map .good .sig { fill: var(--good); } .map .warn .sig { fill: var(--warn); } .map .bad .sig { fill: var(--bad); }
   .map .tr .tag { font-size: 9.5px; font-weight: 800; fill: var(--paper); }
   .map .tr .halo { fill: none; stroke: var(--accent); stroke-width: 2.5; animation: halo 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }

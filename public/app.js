@@ -100,12 +100,14 @@ function trainFrac(tr, fracOf, now) {
 const delayLvl = (t) => (t.partial || t.delay >= 10 ? "bad" : t.delay >= 3 ? "warn" : "good");
 const MAJOR = /^(Dortmund Hbf|Lünen Hbf|Davensberg|Münster \(Westf\) Hbf)$/;
 
-// Modellzüge in alten Bundesbahn-Farben, Fahrtrichtung rechts, Mitte bei 0/0: roter Schienenbus für die RB50, Lok der Baureihe 103 für ICE/IC
+// Modellzüge, Fahrtrichtung rechts, Mitte bei 0/0: blau-grüner Triebwagen der eurobahn für die RB50, alte Lok der Baureihe 103 für ICE/IC
 const wheels = (...xs) => xs.map((x) => `<circle cx="${x}" cy="6" r="2" fill="#2b2a28"/>`).join("");
-const panes = (from, n, step, w) => Array.from({ length: n }, (_, k) => `<rect x="${from + k * step}" y="-3.6" width="${w}" height="3.6" rx=".6" fill="#dfeaf0"/>`).join("");
 const TRAIN = {
-  rb: `<path d="M-19-7h38l1.5 2h-41z" fill="#8d8a83"/><path d="M-22 5v-7q0-3 3-3h38q3 0 3 3v7z" fill="#a8232c"/><path d="M-22 1.4h44v1.2h-44z" fill="#f0e4c4"/>
-    ${panes(-19.5, 7, 4.8, 3.6)}<path d="M15-3.6h3.6q1.9 0 1.9 1.9V0H15z" fill="#dfeaf0"/><circle cx="20.6" cy="3.6" r="1" fill="#ffe08a"/>${wheels(-15, -9.5, 9.5, 15)}`,
+  rb: `<path d="M-13-7.4h9v1.6h-9zM4-7.4h9v1.6H4z" fill="#8d8f92"/><path d="M-23 5V2.6q.8-5.4 4.6-7.8Q-17-6-15-6h30q2 0 3.4.8Q22.200-2.800 23 2.600V5z" fill="#1b62a8"/>
+    <path d="M-23 2.200h46V5h-46z" fill="#74b72b"/><path d="M-15.500-4.200h31v4h-31z" fill="#1c2733"/>
+    <path d="M17.200-4.200q2.900 1.500 3.900 4.200h-3.900zM-17.200-4.200q-2.900 1.500-3.900 4.200h3.900z" fill="#1c2733"/>
+    <path d="M-9.500-4.600h4.600V4h-4.600zM4.900-4.600h4.600V4H4.900z" fill="#74b72b"/><path d="M-8.700-3.600h3v3h-3zM5.700-3.600h3v3h-3z" fill="#dfeaf0"/>
+    <circle cx="21" cy="1.600" r=".9" fill="#fff3c4"/>${wheels(-17, -12.5, 12.5, 17)}`,
   fv: `<path d="M-9-7l4-3.5h7M9-7l-4-3.5" fill="none" stroke="#5c5952" stroke-width="1"/><path d="M-15-7h30v1.5h-30z" fill="#8d8a83"/>
     <path d="M-23 5q0-6 5-10 1-.9 3-.9h30q2 0 3 .9 5 4 5 10z" fill="#f0e4c4"/><path d="M-23 5q0-2.6 1-4.6h44q1 2 1 4.6z" fill="#8c1f2f"/>
     <path d="M15.6-4h1.8q2.4 1.7 3.4 3.8h-5.2zM-15.6-4h-1.8q-2.4 1.7-3.4 3.8h5.2z" fill="#3b4a55"/><path d="M-11-3.4H11v1H-11zM-11-1.6H11v1H-11z" fill="#c9bb95"/>
@@ -113,6 +115,17 @@ const TRAIN = {
 };
 const trainArt = (kind, dir = "ms") => `<svg class="train" viewBox="-24 -11 48 20" aria-hidden="true"><g${dir === "do" ? ' transform="scale(-1 1)"' : ""}>${TRAIN[kind]}</g></svg>`;
 const kindOf = (name) => (/^RB/.test(name) ? "rb" : "fv");
+
+// Zeichnungen wie auf einer gedruckten Karte, Fußpunkt bei 0/0: Dortmunder U, Prinzipalmarkt mit Lambertikirche, Windrose
+const gable = (x) => `<path d="M${x} 0v-13h1.500v-3h1.500v-3h1.500v-3h3v3h1.500v3h1.500v3h1.500v13z"/><path d="M${x + 2} 0v-3.500q1.700-2 3.400 0V0M${x + 6.600} 0v-3.500q1.700-2 3.400 0V0M${x + 3.500}-8v-3M${x + 6}-8v-3M${x + 8.500}-8v-3M${x + 6}-15v-2.500" class="fine"/>`;
+const SKETCH = {
+  dortmund: `<path d="M-24 0v-11h13V0zM11 0v-14h13V0z"/><path d="M-11 0v-25h22V0zM-8-25v-6H8v6zM-5.500-31v-3.500h11v3.500z"/>
+    <path d="M-21-7.500h7M-21-4h7M14-10.500h7M14-7h7M14-3.500h7M-7-21v17M-3.500-21v17M0-21v17M3.500-21v17M7-21v17M-5-29.500v3M0-29.500v3M5-29.500v3" class="fine"/>
+    <path d="M-4.500-45h3v5q0 1.700 1.500 1.700t1.500-1.700v-5h3v5.200q0 4.500-4.500 4.500t-4.500-4.500z" class="gold"/>`,
+  muenster: `<path d="M9.500 0v-29h10V0z"/><path d="M9.500-29l5-17 5 17zM8.500-29v-4l1.200-2 1.200 2v4zM18.100-29v-4l1.200-2 1.200 2v4z"/><path d="M14.500-46v-3M13.300-48h2.400M12-25v5.500M14.500-25v5.500M17-25v5.500M14.500-40v8" class="fine"/>
+    ${gable(-25)}${gable(-13)}${gable(-1)}`,
+};
+const compass = `<circle r="11.500" class="fine"/><circle r="9.700" class="fine"/><path d="M0-9l2 7-2 2-2-2zM0 9l2-7-2-2-2 2zM-9 0l7-2 2 2-2 2z"/><path d="M15.500 0 1.800-2.400 0 0l1.800 2.400z" class="north"/><text x="22" y="3.600" text-anchor="middle" class="lbl">N</text>`;
 
 function mapSvg(W, H, big = false) {
   const line = (data.stations ?? []).filter((s) => s.lat != null);
@@ -149,10 +162,12 @@ function mapSvg(W, H, big = false) {
   }).join("");
   const me = line.findIndex((s) => s.id === data.station?.id), goal = line.findIndex((s) => s.id === data.to?.id);
   return `<svg viewBox="0 0 ${W} ${H}" class="map" role="img" aria-label="Live-Karte der Strecke">
+    <g class="sketch"><g transform="translate(${big ? 44 : 40} ${H - 8})">${SKETCH.dortmund}</g>
+      <g transform="translate(${W - 40} ${(pts.at(-1)[1] - 40).toFixed(1)})">${SKETCH.muenster}</g>
+      <g transform="translate(${W * 0.6} ${H - 18})">${compass}</g></g>
     ${["rail", "rail ties"].map((c) => `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="${c}"/>`).join("")}
     ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : k === goal ? 4.5 : 3.2}" class="${k === me || k === goal ? "st me" : "st"}"/>`).join("")}
     ${labels}${trains}
-    <text x="6" y="${H - 6}" class="lbl n">Norden →</text>
   </svg>`;
 }
 function mapCard() {
