@@ -125,6 +125,15 @@ const SKETCH = {
   muenster: `<path d="M9.500 0v-29h10V0z"/><path d="M9.500-29l5-17 5 17zM8.500-29v-4l1.200-2 1.200 2v4zM18.100-29v-4l1.200-2 1.200 2v4z"/><path d="M14.500-46v-3M13.300-48h2.400M12-25v5.500M14.500-25v5.500M17-25v5.500M14.500-40v8" class="fine"/>
     ${gable(-25)}${gable(-13)}${gable(-1)}`,
 };
+// Land dazwischen: Bauernhof, Schafe, Grasbüschel. Orte als Anteil der Kartenfläche, abseits von Gleis und Ortsnamen
+const sheep = (x, y, flip = 1) => `<g transform="translate(${x} ${y}) scale(${flip} 1)"><path d="M-3-2.500V0M-1.200-2.200V0M1.500-2.200V0M3-2.500V0" class="fine"/>
+  <path d="M-4-2.300q-2-1.200-.7-2.900.2-2 2.200-1.700 1.300-1.500 2.700-.3 1.900-.9 2.700.7 1.900.6 1.200 2.400.2 1.900-1.700 1.900-1.200 1-2.500.2-1.300.8-2.400 0-1 .4-1.500-.3z"/><path d="M4-6.200q1.800-.8 2.900.8.900 1.500-.2 1.900-1.700.3-2.700-.9z" class="dark"/></g>`;
+const tree = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 0v-5" class="fine"/><path d="M-3.600-4.500q-2.200-2 0-4 0-3.300 3.400-3.300 3.500-.2 3.700 3.200 2.300 2 0 4.100-3.500 1.600-7.100 0z"/></g>`;
+const farm = `<path d="M-11 0v-6h22v6z"/><path d="M-13-6l4-7.500H9L13-6z"/><path d="M-2.500 0v-4.500h5V0M-8-4.200h2.500v2H-8zM5.500-4.200H8v2H5.500zM-9.500-8.500h19M-8.500-11h17" class="fine"/>`;
+const GRASS = [[0.29, 0.2], [0.4, 0.16], [0.43, 0.42], [0.62, 0.2], [0.72, 0.32], [0.27, 0.93], [0.44, 0.93], [0.5, 0.86], [0.7, 0.86], [0.71, 0.97], [0.84, 0.95]];
+const meadow = (W, H) => `<g class="land">${GRASS.map(([x, y]) => `<path d="M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}m-2.500-2.500 1 2.500M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}v-3.500M${(x * W).toFixed(1)} ${(y * H).toFixed(1)}m2.500-2.500-1 2.500" class="fine"/>`).join("")}
+  <g transform="translate(${W * 0.52} ${H * 0.36})">${farm}${tree(-18, 0)}${tree(17.500, 1)}${sheep(29, 3)}</g>
+  <g transform="translate(${W * 0.77} ${H * 0.93})">${sheep(-7, 0)}${sheep(8, 2, -1)}</g></g>`;
 const compass = `<circle r="11.500" class="fine"/><circle r="9.700" class="fine"/><path d="M0-9l2 7-2 2-2-2zM0 9l2-7-2-2-2 2zM-9 0l7-2 2 2-2 2z"/><path d="M15.500 0 1.800-2.400 0 0l1.800 2.400z" class="north"/><text x="22" y="3.600" text-anchor="middle" class="lbl">N</text>`;
 
 function mapSvg(W, H, big = false) {
@@ -165,6 +174,7 @@ function mapSvg(W, H, big = false) {
     <g class="sketch"><g transform="translate(${big ? 44 : 40} ${H - 8})">${SKETCH.dortmund}</g>
       <g transform="translate(${W - 40} ${(pts.at(-1)[1] - 40).toFixed(1)})">${SKETCH.muenster}</g>
       <g transform="translate(${W * 0.6} ${H - 18})">${compass}</g></g>
+    <g class="sketch">${meadow(W, H)}</g>
     ${["rail", "rail ties"].map((c) => `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" class="${c}"/>`).join("")}
     ${pts.map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="${k === me ? 5.5 : k === goal ? 4.5 : 3.2}" class="${k === me || k === goal ? "st me" : "st"}"/>`).join("")}
     ${labels}${trains}
