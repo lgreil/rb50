@@ -316,21 +316,48 @@ function setClock(el, time, back = false) {
   el.style.setProperty("--h", `${clockAt / 2}deg`); el.style.setProperty("--m", `${clockAt * 6}deg`); el.style.setProperty("--s", `${clockTurn * 360}deg`);
 }
 
+// Fallblattanzeige: jede Ziffer blättert wie am Bahnsteig nur vorwärts, bis sie stimmt. Neue Ziele gelten sofort, auch mitten im Lauf.
+const FLIP_MS = 90, WRAPS = [3, 10, 6, 10];            // so viele Blätter hat jede Stelle von HH:MM
+const flapsHtml = (time) => [...time].map((c) => (c === ":" ? `<i class="colon">:</i>`
+  : `<span class="flap"><b class="up">${c}</b><b class="lo">${c}</b><b class="up fall"></b><b class="lo land"></b></span>`)).join("");
+function setFlaps(el, time) {
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  [...time.replace(":", "")].forEach((c, k) => {
+    const f = el.querySelectorAll(".flap")[k], [up, lo, fall, land] = f.children;
+    f.dataset.to = c;
+    if (calm) { up.textContent = lo.textContent = c; return; }
+    if (f.dataset.run) return;                         // läuft schon und findet das neue Ziel selbst
+    const step = () => {
+      const now = lo.textContent;
+      if (now === f.dataset.to || !f.isConnected) { delete f.dataset.run; return; }
+      f.dataset.run = 1;
+      const next = String((+now + 1) % WRAPS[k]);
+      fall.textContent = now; up.textContent = land.textContent = next;
+      fall.animate([{ transform: "rotateX(0)", visibility: "visible" }, { transform: "rotateX(-90deg)", visibility: "visible" }], { duration: FLIP_MS / 2, easing: "ease-in" });
+      land.animate([{ transform: "rotateX(90deg)", visibility: "visible" }, { transform: "rotateX(0)", visibility: "visible" }], { duration: FLIP_MS / 2, delay: FLIP_MS / 2, easing: "ease-out" });
+      setTimeout(() => { lo.textContent = next; step(); }, FLIP_MS);
+    };
+    step();
+  });
+}
+
 /** Alle Glocken dieses Geräts, plus „jede Bahn um …“ für Zeiten, die gerade nicht in der Liste stehen */
-async function bellsSheet(error = "") {
+async function bellsSheet(error = "", added = "") {
   if (!data) return;
   const today = dayOf(data.now);
   const list = watches.filter((w) => !w.date || w.date >= today);
   const route = { station: data.station.id, to: data.to.id, date: "" };
   openSheet("Meine Glocken", !pushOk ? `<p class="note">${pushHint()}</p>` : `
-    ${list.length ? list.map((w) => `<div class="wrow"><span class="t num">${esc(w.time)}</span>
+    ${list.length ? `<div class="board">${list.map((w) => `<div class="wrow ${!w.date && w.time === added && sameSlot(w, added) ? "new" : ""}"><span class="t num">${esc(w.time)}</span>
       <span><b>${w.date ? `nur ${dayLabel(w.date)}` : daysLabel(w.days)}</b><small>${esc(stName(w.station))} → ${esc(stName(w.to))}</small></span>
-      <button class="more" data-del="${watches.indexOf(w)}" aria-label="Glocke ${esc(w.time)} entfernen">Entfernen</button></div>`).join("")
+      <button class="more" data-del="${watches.indexOf(w)}" aria-label="Glocke ${esc(w.time)} entfernen">Entfernen</button></div>`).join("")}</div>`
       : `<p class="note" style="margin-top:0">Noch keine. Tippe bei einer Abfahrt auf die Glocke.</p>`}
-    <div class="sec"><h4>Jede Bahn um … (${esc(stName(route.station))} → ${esc(stName(route.to))})</h4>
+    <div class="sec"><h4>Jede Bahn um …</h4>
+      <div class="board timer">
       <div class="slot"><button class="clock" id="clock" aria-label="Nächste Abfahrtszeit" title="Antippen: nächste Abfahrt" disabled>${CLOCK}</button>
-        <div><div class="step"><button class="icon" id="slotPrev" aria-label="Frühere Abfahrt" disabled>‹</button><select id="slotSel" class="num" aria-label="Abfahrtszeit"><option value="">…</option></select><button class="icon" id="slotNext" aria-label="Spätere Abfahrt" disabled>›</button></div>
-          ${dayChips(ALL_DAYS)}</div></div>
+        <div><div class="step"><button class="icon" id="slotPrev" aria-label="Frühere Abfahrt" disabled>‹</button><span class="flaps"><span id="flaps" aria-hidden="true">${flapsHtml(hhmm(clockAt ??= wrap(wallMs(data.now) / 60000)))}</span><select id="slotSel" aria-label="Abfahrtszeit"><option value="">…</option></select></span><button class="icon" id="slotNext" aria-label="Spätere Abfahrt" disabled>›</button></div>
+          <p class="toward"><small>${esc(stName(route.station))}</small><b>→ ${esc(stName(route.to))}</b></p></div></div>
+        ${dayChips(ALL_DAYS)}</div>
       <button class="btn wide" id="slotAdd" disabled>Glocke setzen</button></div>
     <p class="note bad" role="alert" id="bellErr">${esc(error)}</p>
     ${BELL_NOTE}`);
@@ -339,7 +366,7 @@ async function bellsSheet(error = "") {
     btn.disabled = true;
     const err = await setWatch(w, mode);
     if (data) render();
-    if (btn.isConnected) bellsSheet(err ?? "");
+    if (btn.isConnected) bellsSheet(err ?? "", !err && mode === "every" ? w.time : "");
   };
   $("sheetBody").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => act(b, watches[+b.dataset.del], "off")));
   const sel = $("slotSel"), add = $("slotAdd"), clock = $("clock"), chips = $("sheetBody").querySelector(".days");
@@ -352,13 +379,13 @@ async function bellsSheet(error = "") {
   });
   add.addEventListener("click", () => sel.value && act(add, { ...route, time: sel.value, days }, "every"));
   // Die Uhr zeigt nur an, was gewählt ist: Auswahl und Knopf gelten sofort, auch während sich die Zeiger drehen
-  clockAt ??= wrap(wallMs(data.now) / 60000);
   setClock(clock, hhmm(clockAt));
-  const go = (n) => { sel.selectedIndex = (sel.selectedIndex + n + sel.length) % sel.length; setClock(clock, sel.value, n < 0); };
+  const show = (back) => { setClock(clock, sel.value, back); setFlaps($("flaps"), sel.value); };
+  const go = (n) => { sel.selectedIndex = (sel.selectedIndex + n + sel.length) % sel.length; show(n < 0); };
   clock.addEventListener("click", () => go(1));
   $("slotNext").addEventListener("click", () => go(1));
   $("slotPrev").addEventListener("click", () => go(-1));
-  sel.addEventListener("change", () => setClock(clock, sel.value, sel.value < hhmm(clockAt)));
+  sel.addEventListener("change", () => show(sel.value < hhmm(clockAt)));
   // Zeiten aus den letzten 8 Tagen (ältere stammen evtl. aus einem früheren Fahrplan) und der aktuellen Liste
   const since = new Date(wallMs(data.now) - 8 * 864e5).toISOString().slice(0, 10);
   const shown = data.departures.map((d) => d.time);
@@ -371,7 +398,7 @@ async function bellsSheet(error = "") {
   for (const b of [add, clock, $("slotPrev"), $("slotNext")]) b.disabled = false;
   const from = hhmm(clockAt);                          // dort weiter, wo die Zeiger stehen (anfangs: jetzt)
   sel.value = times.find((t) => t >= from) ?? times[0];
-  requestAnimationFrame(() => requestAnimationFrame(() => setClock(clock, sel.value)));
+  requestAnimationFrame(() => requestAnimationFrame(() => sel.isConnected && show()));
 }
 
 // ---------------------------------------------------------------- Dashboard
